@@ -1,7 +1,6 @@
 <script lang="ts">
 	import GameScreen from '$lib/GameScreen.svelte';
-	import { questions } from '@repo/shared/data';
-	import { gameMachine, gameStates, type GameEvent, type GameState, type VoteType } from '@repo/shared/game';
+	import { gameMachine, gameStates, type GameState, type VoteType } from '@repo/shared/game';
 	import type { User } from '@repo/shared/onlineGame';
 	import type { Team } from '@repo/shared/types';
 	import { range } from 'es-toolkit';
