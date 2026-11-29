@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { rooms, souls } from '$lib/rooms';
-	import { debugIdFromUrl, hasDebugId } from '$lib/debugId';
+	import { debugIdFromUrl, hasDebugId } from '@stefan.inc/local-storage';
 	import { parseRoomCode } from '$lib/roomCodes';
 	import { LS } from '$lib/storage';
 	import DoorOpen from '@lucide/svelte/icons/door-open';

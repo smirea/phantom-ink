@@ -1,4 +1,5 @@
 import {
+	completedGame,
 	createInitialOnlineRoomState,
 	nextOnlineRoomState,
 	peerIdForUser,
@@ -7,6 +8,7 @@ import {
 	ROOM_CODE_LENGTH,
 	selectRoomViewState,
 	userIdFromPeerId,
+	type GameHistoryEntry,
 	type OnlineRoomAction,
 	type OnlineRoomState,
 	type RoomDirectoryInfo,
@@ -18,10 +20,13 @@ import {
 	type User,
 } from '@repo/shared/onlineGame';
 import {
+	createGameId,
+	createGameReporter,
 	createRoomCode,
 	createWebRtcTransport,
 	joinRoom,
 	peerId,
+	type GameReporter,
 	type RoomSession,
 	type Transport,
 } from '@stefan.inc/game-networking';
@@ -42,11 +47,24 @@ const ARRIVAL_TIMEOUT_MS = 20_000;
 const SOULS_ROOM = 'souls';
 
 let transport: Transport | undefined;
+let gameReporter: GameReporter<GameHistoryEntry> | undefined;
 
 function network(): Transport {
 	transport ??= createWebRtcTransport({ signalUrl: new URL('/signal', location.href).href });
 	return transport;
 }
+
+function reporter(): GameReporter<GameHistoryEntry> {
+	gameReporter ??= createGameReporter<GameHistoryEntry>({
+		url: '/api/games',
+		storage: LS.storage(),
+		storageKey: 'gameReports',
+	});
+	return gameReporter;
+}
+
+// Flush any finished games left over from a previous session as soon as the app opens.
+if (typeof window !== 'undefined') reporter();
 
 function joinAction(user: User): OnlineRoomAction {
 	return {
@@ -89,6 +107,7 @@ class RoomLink {
 			parseMsg,
 			parsePresence: () => null,
 			parseState,
+			report: reporter().observe(state => completedGame(code, state)),
 			...(resume ? { resume } : {}),
 		});
 		this.session.on('state', () => this.show());
@@ -185,7 +204,7 @@ class RoomLink {
 		if (action.actorId !== playerIdForUser(sender)) throw new Error('Wrong actor');
 		if (action.type === 'join' && action.userId !== sender) throw new Error('Wrong actor');
 		const state = this.state ?? createInitialOnlineRoomState();
-		const next = nextOnlineRoomState(state, action);
+		const next = nextOnlineRoomState(state, action, { createGameId: () => createGameId(this.code) });
 		if (next === state && this.state) return;
 		this.session.setState(next);
 		this.show();

@@ -87,11 +87,39 @@ export interface OnlineRoomState {
 	v: number;
 	phase: RoomPhase;
 	wordMode: WordMode;
+	gameId: string | null;
+	endedAt: string | null;
 	gameState: PhantomInkGameState | null;
 	spiritHistory: Array<User['id']>;
 	members: RoomMember[];
 	readyPlayerIds: PlayerId[];
 	votes: RoomVote[];
+}
+
+export interface OnlineRoomEnv {
+	createGameId?: () => string;
+	now?: () => string;
+}
+
+export interface GameHistoryPlayer {
+	id: User['id'];
+	name: string;
+}
+
+export interface GameHistoryTeam {
+	spirit: GameHistoryPlayer;
+	mediums: GameHistoryPlayer[];
+	turns: number;
+}
+
+export interface GameHistoryEntry {
+	roomCode: string;
+	status: 'win' | 'lose';
+	winningTeam: Team | null;
+	word: string;
+	wordMode: WordMode;
+	endedAt: string;
+	teams: Record<Team, GameHistoryTeam>;
 }
 
 export type OnlineRoomAction =
@@ -174,9 +202,13 @@ export function userIdFromPeerId(peerId: string): User['id'] | null {
  * The room after `action`, or the same room when the action changes nothing. `state` is never changed. The browser
  * that hosts a room applies every player's actions with this.
  */
-export function nextOnlineRoomState(state: OnlineRoomState, action: OnlineRoomAction): OnlineRoomState {
+export function nextOnlineRoomState(
+	state: OnlineRoomState,
+	action: OnlineRoomAction,
+	env?: OnlineRoomEnv,
+): OnlineRoomState {
 	const next = structuredClone(state);
-	if (!applyOnlineRoomAction(next, action)) return state;
+	if (!applyOnlineRoomAction(next, action, env)) return state;
 	next.v = state.v + 1;
 	return next;
 }
@@ -186,6 +218,8 @@ export function createInitialOnlineRoomState(): OnlineRoomState {
 		v: 0,
 		phase: 'lobby',
 		wordMode: 'standard',
+		gameId: null,
+		endedAt: null,
 		gameState: null,
 		spiritHistory: [],
 		members: [],
@@ -281,7 +315,7 @@ export function selectRoomViewState(
 	};
 }
 
-export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoomAction): boolean {
+export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoomAction, env?: OnlineRoomEnv): boolean {
 	normalizeOnlineRoomState(state);
 
 	if (action.type === 'join') {
@@ -311,7 +345,7 @@ export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoom
 				: { team: leastPopulatedTeam(state.members), role: 'spectator' as const }),
 		});
 		clearReady(state);
-		finalizeVotes(state);
+		finalizeVotes(state, env);
 		return true;
 	}
 
@@ -327,7 +361,7 @@ export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoom
 			state.readyPlayerIds = state.readyPlayerIds.filter(id => id !== action.actorId);
 			state.votes = pruneVotes(state);
 			clearReady(state);
-			finalizeVotes(state);
+			finalizeVotes(state, env);
 			return true;
 		case 'set-name': {
 			const name = sanitizePlayerName(action.name);
@@ -348,25 +382,33 @@ export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoom
 				state.votes = state.votes.filter(vote => vote.playerId !== actor.id);
 			}
 			clearReady(state);
-			finalizeVotes(state);
+			finalizeVotes(state, env);
 			return true;
 		case 'set-ready': {
 			const hasReadyVote = state.votes.some(vote => vote.playerId === action.actorId && vote.action === 'ready');
 			if (hasReadyVote === action.ready) return false;
-			return applyVote(state, actor, 'ready');
+			return applyVote(state, actor, 'ready', env);
 		}
 		case 'vote': {
 			const voteAction = roomVoteActionName(action.vote);
 			if (!voteAction) return false;
-			return applyVote(state, actor, voteAction);
+			return applyVote(state, actor, voteAction, env);
 		}
-		case 'game-action':
+		case 'game-action': {
 			if (state.phase !== 'playing' || !state.gameState) return false;
 			if (!canApplyGameAction(state.gameState, actor, action.action)) return false;
 
-			return applyPhantomInkGameAction(state.gameState, action.action);
+			const wasOver = isGameOver(state);
+			const changed = applyPhantomInkGameAction(state.gameState, action.action);
+			if (changed && !wasOver && isGameOver(state)) {
+				state.endedAt = env?.now?.() ?? new Date().toISOString();
+			}
+			return changed;
+		}
 		case 'load-state':
 			state.phase = 'playing';
+			state.gameId = null;
+			state.endedAt = null;
 			state.gameState = structuredClone(action.state);
 			state.readyPlayerIds = [];
 			state.votes = [];
@@ -381,12 +423,92 @@ function canApplyGameAction(state: PhantomInkGameState, actor: RoomMember, event
 	return false;
 }
 
-export function reduceOnlineRoomActions(actions: readonly OnlineRoomAction[]): OnlineRoomState {
+export function reduceOnlineRoomActions(actions: readonly OnlineRoomAction[], env?: OnlineRoomEnv): OnlineRoomState {
 	const state = createInitialOnlineRoomState();
 	for (const action of actions) {
-		if (applyOnlineRoomAction(state, action)) state.v += 1;
+		if (applyOnlineRoomAction(state, action, env)) state.v += 1;
 	}
 	return state;
+}
+
+const ROOM_CODE = /^[A-Z]{4}$/;
+
+/** The shared game id and history entry of a finished room, or null while its game is still going. */
+export function completedGame(
+	roomCode: string,
+	state: OnlineRoomState,
+): { id: string; entry: GameHistoryEntry } | null {
+	const game = state.gameState;
+	if (!state.gameId || !state.endedAt || !game || (game.state !== 'win' && game.state !== 'lose')) return null;
+
+	const names = new Map(
+		buildRoomMembers(state.members, state.readyPlayerIds).map(member => [member.userId, member.name]),
+	);
+	const player = (id: User['id']): GameHistoryPlayer => ({ id, name: names.get(id) ?? `Soul ${id}` });
+	const teamSummary = (team: Team): GameHistoryTeam => {
+		const data = game.context.teams[team];
+		return {
+			spirit: player(data.spirit),
+			mediums: data.players.filter(id => id !== data.spirit).map(player),
+			turns: data.board.length,
+		};
+	};
+
+	return {
+		id: state.gameId,
+		entry: {
+			roomCode,
+			status: game.state,
+			winningTeam: game.state === 'win' ? game.context.currentTeam : null,
+			word: game.context.word,
+			wordMode: sanitizeWordMode(state.wordMode),
+			endedAt: state.endedAt,
+			teams: { sun: teamSummary('sun'), moon: teamSummary('moon') },
+		},
+	};
+}
+
+function isHistoryPlayer(value: unknown): value is GameHistoryPlayer {
+	const player = value as Partial<GameHistoryPlayer> | null;
+	return (
+		typeof player === 'object' && player !== null && typeof player.id === 'number' && typeof player.name === 'string'
+	);
+}
+
+function isHistoryTeam(value: unknown): value is GameHistoryTeam {
+	const team = value as Partial<GameHistoryTeam> | null;
+	return (
+		typeof team === 'object' &&
+		team !== null &&
+		isHistoryPlayer(team.spirit) &&
+		Array.isArray(team.mediums) &&
+		team.mediums.every(isHistoryPlayer) &&
+		typeof team.turns === 'number'
+	);
+}
+
+export function parseGameHistoryEntry(raw: unknown, id: string): GameHistoryEntry {
+	const entry = raw as Partial<GameHistoryEntry> | null;
+	if (
+		typeof entry !== 'object' ||
+		entry === null ||
+		typeof entry.roomCode !== 'string' ||
+		!ROOM_CODE.test(entry.roomCode) ||
+		!id.startsWith(`${entry.roomCode}:`) ||
+		(entry.status !== 'win' && entry.status !== 'lose') ||
+		(entry.winningTeam !== null && !isTeam(entry.winningTeam)) ||
+		typeof entry.word !== 'string' ||
+		(entry.wordMode !== 'standard' && entry.wordMode !== 'custom') ||
+		typeof entry.endedAt !== 'string' ||
+		Number.isNaN(Date.parse(entry.endedAt)) ||
+		typeof entry.teams !== 'object' ||
+		entry.teams === null ||
+		!isHistoryTeam(entry.teams.sun) ||
+		!isHistoryTeam(entry.teams.moon)
+	) {
+		throw new Error('Invalid game');
+	}
+	return entry as GameHistoryEntry;
 }
 
 function getStartProblem(state: OnlineRoomState): string | null {
@@ -418,7 +540,12 @@ function normalizeOnlineRoomState(state: OnlineRoomState): OnlineRoomState {
 	return state;
 }
 
-function applyVote(state: OnlineRoomState, actor: RoomMember, action: RoomVoteActionName): boolean {
+function applyVote(
+	state: OnlineRoomState,
+	actor: RoomMember,
+	action: RoomVoteActionName,
+	env?: OnlineRoomEnv,
+): boolean {
 	const behavior = getVoteBehavior(state, action);
 	if (!behavior || !behavior.voterIds.includes(actor.id)) return false;
 
@@ -435,15 +562,17 @@ function applyVote(state: OnlineRoomState, actor: RoomMember, action: RoomVoteAc
 	}
 
 	state.votes.push({ playerId: actor.id, action });
-	finalizeVotes(state);
+	finalizeVotes(state, env);
 	return true;
 }
 
-function finalizeVotes(state: OnlineRoomState): void {
+function finalizeVotes(state: OnlineRoomState, env?: OnlineRoomEnv): void {
 	state.votes = pruneVotes(state);
 	const newGame = buildVoteSummary(state, 'new-game', 'New game');
 	if (newGame.consensus) {
 		state.phase = 'lobby';
+		state.gameId = null;
+		state.endedAt = null;
 		state.gameState = null;
 		state.readyPlayerIds = [];
 		state.votes = [];
@@ -462,6 +591,8 @@ function finalizeVotes(state: OnlineRoomState): void {
 	const ready = buildVoteSummary(state, 'ready', 'Ready');
 	if (ready.consensus && getStartProblem(state) === null) {
 		state.phase = 'playing';
+		state.gameId = env?.createGameId?.() ?? crypto.randomUUID();
+		state.endedAt = null;
 		state.gameState = createRoomGameState(state);
 		state.spiritHistory.push(state.gameState.context.teams.sun.spirit, state.gameState.context.teams.moon.spirit);
 		state.readyPlayerIds = [];

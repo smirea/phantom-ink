@@ -10,6 +10,13 @@ export const usersTable = sqliteTable('users', {
 	updatedAt: text('updated_at').notNull(),
 });
 
+export const gamesTable = sqliteTable('games', {
+	id: text('id').primaryKey(),
+	roomCode: text('room_code').notNull(),
+	endedAt: text('ended_at').notNull(),
+	entry: text('entry').notNull(),
+});
+
 export const publicUserColumns = {
 	id: usersTable.id,
 	name: usersTable.name,

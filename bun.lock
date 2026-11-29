@@ -19,7 +19,7 @@
       "dependencies": {
         "@orpc/server": "^1.14.6",
         "@repo/shared": "workspace:*",
-        "@stefan.inc/game-networking": "^0.3.1",
+        "@stefan.inc/game-networking": "^0.4.0",
         "drizzle-orm": "^0.45.2",
       },
       "devDependencies": {
@@ -32,7 +32,8 @@
       "dependencies": {
         "@lucide/svelte": "^1.20.0",
         "@orpc/client": "^1.14.6",
-        "@stefan.inc/game-networking": "^0.3.1",
+        "@stefan.inc/game-networking": "^0.4.0",
+        "@stefan.inc/local-storage": "^0.1.0",
         "@sveltejs/adapter-static": "^3.0.9",
         "@sveltejs/kit": "^2.48.4",
         "es-toolkit": "^1.47.1",
@@ -368,7 +369,9 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.3.1", "", {}, "sha512-aV/EHd1bDLjTRdu8dl+rDf4lac2uzITyRYIMGnq6Lyxh3VuTEJlH6kD3S1BADkE9dsDQ6N5gLrqsdlgp5+x6+g=="],
+    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.4.0", "", {}, "sha512-2CEbbyk8xLw+vy7jTtaDjlTNt/8FAJastBkP0upjblfl8k5jPWbtwVWrqACYeYSzpV2X5mREuGjKVla3q6fr2A=="],
+
+    "@stefan.inc/local-storage": ["@stefan.inc/local-storage@0.1.0", "", { "peerDependencies": { "react": ">=18.0.0", "svelte": ">=5.7.0" }, "optionalPeers": ["react", "svelte"] }, "sha512-NZbj6torJ+PwbDYjLJY+LmeYadYGu53LFvBgPhmfmvNgdLxNcRDb3rMOhjit97dBdihvC4nVc6K9SoFm23ilaA=="],
 
     "@sveltejs/acorn-typescript": ["@sveltejs/acorn-typescript@1.0.10", "", { "peerDependencies": { "acorn": "^8.9.0" } }, "sha512-4WfKk68eTih+MiJD4fSbxN7E8kVBmTMPWHUPYjvl2N0rMs53YLTT8/YjKU5Dtnz5LqDjl7LEw4U7lXR2W3J5WA=="],
 

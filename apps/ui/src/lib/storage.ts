@@ -1,17 +1,17 @@
 import type { OnlineRoomState } from '@repo/shared/onlineGame';
-import { LocalStorage } from './createLocalStorage';
-import { debugIdFromSearch } from './debugId';
+import { createSvelteLocalStorage } from '@stefan.inc/local-storage/svelte';
 
-const DEBUG_ID = typeof location === 'undefined' ? null : debugIdFromSearch(location.search);
-const storageNamespace = `phantom-ink${DEBUG_ID ? `-DEBUG_ID=${DEBUG_ID}` : ''}`;
-
-export const LS = new LocalStorage<{
+export const {
+	LS,
+	state: storage,
+	ref: storageRef,
+} = createSvelteLocalStorage<{
 	dark_mode: boolean;
 	userId: number | null;
 	// The room this browser last sat in, as it held it, to carry on from after a reload.
 	room: { code: string; state: OnlineRoomState; version: number } | null;
 }>({
-	namespace: storageNamespace,
+	namespace: 'phantom-ink',
 	getDefaults: () => ({
 		dark_mode: true,
 		userId: null,

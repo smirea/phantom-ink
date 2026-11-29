@@ -1,11 +1,18 @@
 import { implement } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { handleSignal, SignalHub, type SignalEnv } from '@stefan.inc/game-networking/worker';
-import { sanitizePlayerColor, sanitizePlayerIcon, sanitizePlayerName, type User } from '@repo/shared/onlineGame';
+import { handleGameReport, handleSignal, SignalHub, type SignalEnv } from '@stefan.inc/game-networking/worker';
+import {
+	parseGameHistoryEntry,
+	sanitizePlayerColor,
+	sanitizePlayerIcon,
+	sanitizePlayerName,
+	type GameHistoryEntry,
+	type User,
+} from '@repo/shared/onlineGame';
 import { appContract } from '@repo/shared/rpc';
-import { publicUserColumns, usersTable } from '@repo/shared/db/schema';
+import { gamesTable, publicUserColumns, usersTable } from '@repo/shared/db/schema';
 
 export { SignalHub };
 
@@ -30,15 +37,25 @@ const rpcHandler = new RPCHandler(router);
 
 /**
  * The whole deployed app. A room lives in its players' browsers, which `/signal` only introduces to one another: it
- * runs open, since knowing a room's code is what lets a player in. `/api/rpc` keeps who the players are, and
- * everything else is the built UI.
+ * runs open, since knowing a room's code is what lets a player in. `/api/rpc` keeps who the players are, `/api/games`
+ * keeps finished games reported idempotently by every browser in a room, and everything else is the built UI.
  */
 export default {
 	async fetch(request, env): Promise<Response> {
 		const { pathname } = new URL(request.url);
 		if (pathname === '/signal') return handleSignal(request, env, { open: true });
 
-		const rpc = await rpcHandler.handle(request, { prefix: '/api/rpc', context: { db: drizzle(env.DB) } });
+		const db = drizzle(env.DB);
+		const reported = await handleGameReport(request, {
+			parse: parseGameHistoryEntry,
+			save: (id, entry) => saveGame(db, id, entry),
+		});
+		if (reported) return reported;
+		if (request.method === 'GET' && pathname === '/api/games') {
+			return Response.json({ games: await listGames(db) });
+		}
+
+		const rpc = await rpcHandler.handle(request, { prefix: '/api/rpc', context: { db } });
 		if (rpc.matched) return rpc.response;
 		if (pathname === '/api' || pathname.startsWith('/api/')) {
 			return Response.json({ ok: false, error: 'Not found' }, { status: 404 });
@@ -46,6 +63,18 @@ export default {
 		return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
 	},
 } satisfies ExportedHandler<Env>;
+
+async function saveGame(db: Db, id: string, entry: GameHistoryEntry): Promise<void> {
+	await db
+		.insert(gamesTable)
+		.values({ id, roomCode: entry.roomCode, endedAt: entry.endedAt, entry: JSON.stringify(entry) })
+		.onConflictDoNothing();
+}
+
+async function listGames(db: Db): Promise<Array<GameHistoryEntry & { id: string }>> {
+	const rows = await db.select().from(gamesTable).orderBy(desc(gamesTable.endedAt));
+	return rows.map(row => ({ ...(JSON.parse(row.entry) as GameHistoryEntry), id: row.id }));
+}
 
 function numberParam(value: unknown): User['id'] | null {
 	const number = typeof value === 'number' ? value : Number(value);

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
 	applyOnlineRoomAction,
+	completedGame,
 	createInitialOnlineRoomState,
+	parseGameHistoryEntry,
 	playerIdForUser,
 	type OnlineRoomState,
 } from './onlineGame';
@@ -137,19 +139,76 @@ describe('online room', () => {
 		}
 
 		expect(state.phase).toBe('lobby');
+		expect(state.gameId).toBeNull();
+		expect(state.endedAt).toBeNull();
 		expect(state.gameState).toBeNull();
 
 		for (const member of state.members) {
-			applyOnlineRoomAction(state, {
-				type: 'vote',
-				actorId: member.id,
-				vote: { type: 'ready' },
-			});
+			applyOnlineRoomAction(
+				state,
+				{
+					type: 'vote',
+					actorId: member.id,
+					vote: { type: 'ready' },
+				},
+				{ createGameId: () => 'KQXM:game-2' },
+			);
 		}
 
+		expect(state.gameId).toBe('KQXM:game-2');
 		expect(state.gameState!.context.teams.sun.spirit).not.toBe(firstSpirits.sun);
 		expect(state.gameState!.context.teams.moon.spirit).not.toBe(firstSpirits.moon);
 		expect(new Set(state.spiritHistory)).toHaveLength(4);
+	});
+
+	test('finishing a game records endedAt once and produces a valid report under the shared game id', () => {
+		const state = createPlayingRoom();
+		expect(state.gameId).toBe('KQXM:game-1');
+		expect(completedGame('KQXM', state)).toBeNull();
+
+		const game = state.gameState!;
+		for (const spiritId of [game.context.teams.sun.spirit, game.context.teams.moon.spirit]) {
+			applyOnlineRoomAction(state, {
+				type: 'game-action',
+				actorId: memberForUser(state, spiritId).id,
+				action: { type: 'vote', action: 'pickWord', option: 0, userId: spiritId },
+			});
+		}
+		expect(state.gameState?.state).toBe('mediumsTurn');
+
+		const team = state.gameState!.context.teams[state.gameState!.context.currentTeam];
+		const medium = memberForUser(
+			state,
+			team.players.find(id => id !== team.spirit)!,
+		);
+		applyOnlineRoomAction(state, {
+			type: 'game-action',
+			actorId: medium.id,
+			action: { type: 'vote', action: 'mediumAction', option: 'guess', userId: medium.userId },
+		});
+		expect(state.gameState?.state).toBe('guessing');
+
+		const word = state.gameState!.context.word;
+		for (const letter of word) {
+			applyOnlineRoomAction(
+				state,
+				{
+					type: 'game-action',
+					actorId: medium.id,
+					action: { type: 'vote', action: 'guessLetter', option: letter, userId: medium.userId },
+				},
+				{ now: () => '2026-11-29T12:00:00.000Z' },
+			);
+		}
+
+		expect(state.gameState?.state).toBe('win');
+		expect(state.endedAt).toBe('2026-11-29T12:00:00.000Z');
+		const report = completedGame('KQXM', state);
+		expect(report?.id).toBe('KQXM:game-1');
+		expect(report?.entry.status).toBe('win');
+		expect(report?.entry.winningTeam).toBe(state.gameState!.context.currentTeam);
+		expect(report?.entry.word).toBe(word);
+		expect(parseGameHistoryEntry(report!.entry, report!.id)).toEqual(report!.entry);
 	});
 });
 
@@ -166,11 +225,15 @@ function createPlayingRoom(): OnlineRoomState {
 	}
 
 	for (const member of state.members) {
-		applyOnlineRoomAction(state, {
-			type: 'vote',
-			actorId: member.id,
-			vote: { type: 'ready' },
-		});
+		applyOnlineRoomAction(
+			state,
+			{
+				type: 'vote',
+				actorId: member.id,
+				vote: { type: 'ready' },
+			},
+			{ createGameId: () => 'KQXM:game-1' },
+		);
 	}
 
 	expect(state.phase).toBe('playing');
