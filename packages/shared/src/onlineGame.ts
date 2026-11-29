@@ -125,13 +125,29 @@ export interface RoomViewState {
 	startProblem: string | null;
 }
 
-export interface RoomDirectoryListing {
-	code: string;
+/** What a room's host tells the room directory about it. */
+export interface RoomDirectoryInfo {
 	playerCount: number;
 	players: RoomDirectoryPlayer[];
 	phase: RoomPhase;
-	state: OnlineRoomState;
 }
+
+export interface RoomDirectoryListing extends RoomDirectoryInfo {
+	code: string;
+}
+
+/**
+ * What crosses a room besides its state, which every browser mirrors from the one that hosts it. A player sends
+ * the host an `action` and is answered with `done`, after the room that action left.
+ */
+export type RoomMsg = { t: 'action'; id: string; action: OnlineRoomAction } | { t: 'done'; id: string; error?: string };
+
+/** The souls who are about, in a room or not. Whichever browser hosts their meeting place keeps the list. */
+export interface SoulsState {
+	souls: User[];
+}
+
+export type SoulsMsg = { t: 'here'; user: User };
 
 export interface RoomDirectoryPlayer {
 	id: PlayerId;
@@ -142,6 +158,27 @@ export interface RoomDirectoryPlayer {
 
 export function playerIdForUser(userId: User['id']): PlayerId {
 	return `player:${userId}`;
+}
+
+/** A user's id on the network, which takes no colon. */
+export function peerIdForUser(userId: User['id']): string {
+	return `u${userId}`;
+}
+
+export function userIdFromPeerId(peerId: string): User['id'] | null {
+	const match = /^u(\d+)$/.exec(peerId);
+	return match ? Number(match[1]) : null;
+}
+
+/**
+ * The room after `action`, or the same room when the action changes nothing. `state` is never changed. The browser
+ * that hosts a room applies every player's actions with this.
+ */
+export function nextOnlineRoomState(state: OnlineRoomState, action: OnlineRoomAction): OnlineRoomState {
+	const next = structuredClone(state);
+	if (!applyOnlineRoomAction(next, action)) return state;
+	next.v = state.v + 1;
+	return next;
 }
 
 export function createInitialOnlineRoomState(): OnlineRoomState {
@@ -205,29 +242,17 @@ export function buildRoomMembers(
 		});
 }
 
-export function selectRoomDirectoryListings(
-	rooms: ReadonlyArray<{ code: string; state: OnlineRoomState }>,
-): RoomDirectoryListing[] {
-	return rooms
-		.map(room => {
-			const players = buildRoomMembers(room.state.members, room.state.readyPlayerIds)
-				.filter(member => member.role !== 'spectator')
-				.map(member => ({
-					id: member.id,
-					name: member.name,
-					color: member.color,
-					icon: member.icon,
-				}));
+export function roomDirectoryInfo(state: OnlineRoomState): RoomDirectoryInfo {
+	const players = buildRoomMembers(state.members, state.readyPlayerIds)
+		.filter(member => member.role !== 'spectator')
+		.map(member => ({
+			id: member.id,
+			name: member.name,
+			color: member.color,
+			icon: member.icon,
+		}));
 
-			return {
-				code: room.code,
-				playerCount: players.length,
-				players,
-				phase: room.state.phase,
-				state: room.state,
-			};
-		})
-		.sort((a, b) => a.code.localeCompare(b.code));
+	return { playerCount: players.length, players, phase: state.phase };
 }
 
 export function selectRoomViewState(

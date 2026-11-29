@@ -3,24 +3,13 @@ import {
 	createInitialOnlineRoomState,
 	playerIdForUser,
 	selectRoomViewState,
-	type OnlineRoomState,
 	type RoomViewState,
 	type User,
 } from '@repo/shared/onlineGame';
 
-export function optimisticJoinedRoom(state: OnlineRoomState, user: User): RoomViewState {
-	const next = structuredClone($state.snapshot(state));
-	joinRoom(next, user);
-	return selectRoomViewState(next, user.id, 'connecting');
-}
-
+/** The room a player is about to open, shown while it is being made. */
 export function optimisticNewRoom(user: User): RoomViewState {
 	const state = createInitialOnlineRoomState();
-	joinRoom(state, user);
-	return selectRoomViewState(state, user.id, 'connecting');
-}
-
-function joinRoom(state: OnlineRoomState, user: User): void {
 	applyOnlineRoomAction(state, {
 		type: 'join',
 		actorId: playerIdForUser(user.id),
@@ -29,4 +18,5 @@ function joinRoom(state: OnlineRoomState, user: User): void {
 		color: user.color,
 		icon: user.icon,
 	});
+	return selectRoomViewState(state, user.id, 'connecting');
 }

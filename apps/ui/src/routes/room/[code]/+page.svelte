@@ -5,10 +5,9 @@
 	import ErrorBox from '$lib/ErrorBox.svelte';
 	import GameScreen from '$lib/GameScreen.svelte';
 	import InkButton from '$lib/InkButton.svelte';
-	import { api } from '$lib/api';
+	import { rooms } from '$lib/rooms';
 	import { getAppContext } from '$lib/appContext';
 	import { optimisticNewRoom } from '$lib/optimisticRoom.svelte';
-	import { consumeEventIterator } from '@orpc/client';
 	import { applyPhantomInkGameAction, type GameEvent, type PhantomInkGameState } from '@repo/shared/game';
 	import {
 		playerIdForUser,
@@ -33,7 +32,6 @@
 	type PendingGameAction = { id: number; event: GameEvent };
 	type RoomRequestPayload = { code?: string; room: RoomViewState };
 	type DebugPayload = PhantomInkGameState | { state: PhantomInkGameState } | string;
-	const reconnectDelayMs = 2500;
 
 	let { data } = $props();
 	const appContext = getAppContext();
@@ -116,44 +114,15 @@
 			return;
 		}
 
-		let closeEvents: (() => void) | null = null;
-		let reconnectTimer: number | undefined;
-		let connectionVersion = 0;
-		let connecting = false;
+		let stopWatching: (() => void) | null = null;
 		let cancelled = false;
 
-		function clearReconnectTimer() {
-			if (reconnectTimer === undefined) return;
-			window.clearTimeout(reconnectTimer);
-			reconnectTimer = undefined;
-		}
-
-		function scheduleReconnect() {
-			if (cancelled || reconnectTimer !== undefined) return;
-			reconnectTimer = window.setTimeout(() => {
-				reconnectTimer = undefined;
-				void connect();
-			}, reconnectDelayMs);
-		}
-
-		function retryNow() {
-			if (!error || document.visibilityState === 'hidden') return;
-			clearReconnectTimer();
-			void connect();
-		}
-
 		async function connect() {
-			if (cancelled || connecting) return;
-			connecting = true;
-			const version = ++connectionVersion;
-			const stopEvents = closeEvents;
-			closeEvents = null;
-			stopEvents?.();
 			try {
-				const userId = appContext.user.id;
+				const user = $state.snapshot(appContext.user);
 				const payload: RoomRequestPayload = data.isCreatingRoom
-					? await api.rooms.create({ userId })
-					: await api.rooms.join({ code: initialRoomCode as string, userId });
+					? await rooms.create(user)
+					: await rooms.join(initialRoomCode as string, user);
 				if (cancelled) return;
 
 				room = payload.room;
@@ -175,43 +144,27 @@
 					return;
 				}
 
-				const cancel = consumeEventIterator(api.rooms.events({ code: connectedCode, userId }), {
-					onEvent: payload => {
-						if (cancelled || version !== connectionVersion) return;
-						const nextRoom = payload.room;
+				// The room reconnects by itself, to whichever browser hosts it by then.
+				stopWatching = rooms.watch(connectedCode, user, {
+					onRoom: nextRoom => {
+						if (cancelled) return;
 						room = nextRoom;
 						rebuildOptimisticGame();
 						error = null;
 					},
 					onError: caught => {
-						if (cancelled || version !== connectionVersion) return;
-						error = caught;
-						scheduleReconnect();
+						if (!cancelled) error = caught;
 					},
 				});
-				closeEvents = () => {
-					void cancel();
-				};
 			} catch (caught) {
-				if (!cancelled && version === connectionVersion) {
-					error = caught;
-					scheduleReconnect();
-				}
-			} finally {
-				connecting = false;
+				if (!cancelled) error = caught;
 			}
 		}
 
 		void connect();
-		window.addEventListener('online', retryNow);
-		document.addEventListener('visibilitychange', retryNow);
 		return () => {
 			cancelled = true;
-			connectionVersion += 1;
-			clearReconnectTimer();
-			closeEvents?.();
-			window.removeEventListener('online', retryNow);
-			document.removeEventListener('visibilitychange', retryNow);
+			stopWatching?.();
 		};
 	});
 
@@ -290,17 +243,11 @@
 		if (self.role !== 'spectator' && self.team === team) return;
 		pendingAction = `team:${team}`;
 		try {
-			const userId = appContext.user.id;
-
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId,
-				action: {
-					type: 'set-seat',
-					actorId: self.id,
-					team,
-					role: self.role === 'spectator' ? 'medium' : self.role,
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'set-seat',
+				actorId: self.id,
+				team,
+				role: self.role === 'spectator' ? 'medium' : self.role,
 			});
 			room = payload.room;
 			rebuildOptimisticGame();
@@ -315,15 +262,11 @@
 		if (!roomCode || !self || !canUseTeamControls || pendingAction) return;
 		pendingAction = 'tv-mode';
 		try {
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId: appContext.user.id,
-				action: {
-					type: 'set-seat',
-					actorId: self.id,
-					team: self.team,
-					role: tvMode ? 'medium' : 'spectator',
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'set-seat',
+				actorId: self.id,
+				team: self.team,
+				role: tvMode ? 'medium' : 'spectator',
 			});
 			room = payload.room;
 			rebuildOptimisticGame();
@@ -338,16 +281,10 @@
 		if (!roomCode || !self || !canUseLobbyControls || pendingAction) return;
 		pendingAction = 'ready';
 		try {
-			const userId = appContext.user.id;
-
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId,
-				action: {
-					type: 'vote',
-					actorId: self.id,
-					vote: { type: 'ready' },
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'vote',
+				actorId: self.id,
+				vote: { type: 'ready' },
 			});
 			room = payload.room;
 			rebuildOptimisticGame();
@@ -362,16 +299,10 @@
 		if (!roomCode || !self || !canUseLobbyControls || pendingAction) return;
 		pendingAction = `word:${mode}`;
 		try {
-			const userId = appContext.user.id;
-
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId,
-				action: {
-					type: 'vote',
-					actorId: self.id,
-					vote: { type: 'word-mode', mode },
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'vote',
+				actorId: self.id,
+				vote: { type: 'word-mode', mode },
 			});
 			room = payload.room;
 			rebuildOptimisticGame();
@@ -386,14 +317,10 @@
 		if (!roomCode || !self || self.role === 'spectator' || pendingAction) return;
 		pendingAction = 'new-game';
 		try {
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId: appContext.user.id,
-				action: {
-					type: 'vote',
-					actorId: self.id,
-					vote: { type: 'new-game' },
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'vote',
+				actorId: self.id,
+				vote: { type: 'new-game' },
 			});
 			room = payload.room;
 			rebuildOptimisticGame();
@@ -412,14 +339,10 @@
 		rebuildOptimisticGame();
 
 		try {
-			const payload = await api.rooms.action({
-				code: roomCode,
-				userId: appContext.user.id,
-				action: {
-					type: 'game-action',
-					actorId: self.id,
-					action: event,
-				},
+			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+				type: 'game-action',
+				actorId: self.id,
+				action: event,
 			});
 			room = payload.room;
 		} catch (caught) {
@@ -436,14 +359,10 @@
 		pendingGameActions = [];
 		optimisticGameState = null;
 		const state = parseDebugPayload(payload);
-		const response = await api.rooms.action({
-			code: roomCode,
-			userId: appContext.user.id,
-			action: {
-				type: 'load-state',
-				actorId: self.id,
-				state,
-			},
+		const response = await rooms.action(roomCode, $state.snapshot(appContext.user), {
+			type: 'load-state',
+			actorId: self.id,
+			state,
 		});
 		room = response.room;
 		error = null;

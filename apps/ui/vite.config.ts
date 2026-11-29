@@ -29,6 +29,8 @@ export default defineConfig({
 				changeOrigin: true,
 				secure: false,
 			},
+			// The same Worker introduces the browsers of a room to one another.
+			'/signal': { target: env.SERVER_URL, ws: true },
 		},
 	},
 });

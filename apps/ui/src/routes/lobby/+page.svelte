@@ -2,9 +2,8 @@
 	import Avatar from '$lib/Avatar.svelte';
 	import ErrorBox from '$lib/ErrorBox.svelte';
 	import InkButton from '$lib/InkButton.svelte';
-	import { api } from '$lib/api';
 	import { getAppContext } from '$lib/appContext';
-	import { optimisticJoinedRoom } from '$lib/optimisticRoom.svelte';
+	import { rooms as directory, souls } from '$lib/rooms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { RoomDirectoryListing, User } from '@repo/shared/onlineGame';
@@ -35,36 +34,21 @@
 	const nearbyMeasureKey = $derived(nearbySouls.map(soul => `${soul.id}:${soul.name}`).join('|'));
 
 	onMount(() => {
-		let cancelled = false;
-
-		async function load() {
-			try {
-				const userId = appContext.user.id > 0 ? appContext.user.id : null;
-				const [roomsPayload, nearbySoulsPayload] = await Promise.all([
-					api.rooms.list(),
-					api.presence.online({ userId }),
-				]);
-				if (!cancelled) {
-					rooms = roomsPayload.rooms;
-					nearbySouls = nearbySoulsPayload.users;
-					error = null;
-				}
-			} catch (caught) {
-				if (!cancelled) error = caught;
-			} finally {
-				if (!cancelled) isLoading = false;
-			}
-		}
-
-		void load();
-		const interval = window.setInterval(() => void load(), 2500);
+		// Both lists arrive as they change: the rooms from their hosts, the souls from where everyone meets.
+		const stopRooms = directory.directory(listed => {
+			rooms = listed;
+			isLoading = false;
+		});
+		const stopSouls = souls.watch(nearby => {
+			nearbySouls = nearby;
+		});
 		const handleResize = () => scheduleListMeasure();
 		window.addEventListener('resize', handleResize);
 		return () => {
-			cancelled = true;
+			stopRooms();
+			stopSouls();
 			if (measureFrame !== undefined) window.cancelAnimationFrame(measureFrame);
 			if (delayedMeasureTimer) window.clearTimeout(delayedMeasureTimer);
-			window.clearInterval(interval);
 			window.removeEventListener('resize', handleResize);
 		};
 	});
@@ -91,19 +75,12 @@
 		joiningCode = room.code;
 		error = null;
 		try {
-			await goto(roomHref(room.code), {
-				noScroll: true,
-				state: { optimisticRoom: optimisticRoomFor(room) },
-			});
+			await goto(roomHref(room.code), { noScroll: true });
 		} catch (caught) {
 			error = caught;
 		} finally {
 			joiningCode = null;
 		}
-	}
-
-	function optimisticRoomFor(room: RoomDirectoryListing) {
-		return optimisticJoinedRoom(room.state, appContext.user);
 	}
 
 	function roomHref(code: string): string {

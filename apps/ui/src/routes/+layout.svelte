@@ -5,6 +5,7 @@
 	import { beforeNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
+	import { rooms, souls } from '$lib/rooms';
 	import { debugIdFromUrl, hasDebugId } from '$lib/debugId';
 	import { parseRoomCode } from '$lib/roomCodes';
 	import { LS } from '$lib/storage';
@@ -28,7 +29,6 @@
 	import { debounce, sample } from 'es-toolkit';
 
 	const browser = typeof window !== 'undefined';
-	const presencePingMs = 10_000;
 	const githubIssueUrl = 'https://github.com/smirea/phantom-ink/issues/new';
 	type DebugWindow = Window & {
 		DEBUG?: { getState?: () => PhantomInkGameState | null };
@@ -158,17 +158,12 @@
 		const handleEscape = (event: KeyboardEvent) => {
 			if (event.key === 'Escape') closeSettings();
 		};
-		const presenceInterval = window.setInterval(() => {
-			void pingPresenceForPath(window.location.pathname);
-		}, presencePingMs);
-
-		void pingPresenceForPath(window.location.pathname);
 		document.addEventListener('click', handleLinkClick, true);
 		document.addEventListener('pointerdown', handleOutsidePointer, true);
 		document.addEventListener('keydown', handleEscape);
 
 		return () => {
-			window.clearInterval(presenceInterval);
+			souls.leave();
 			if (settingsCloseTimer) clearTimeout(settingsCloseTimer);
 			debouncedSaveUser.cancel();
 			document.removeEventListener('click', handleLinkClick, true);
@@ -181,8 +176,11 @@
 		void checkProfileForPath(page.url);
 	});
 
+	// A soul with a profile is about for as long as it is past the front page, under the profile it has now.
 	$effect(() => {
-		void pingPresenceForPath(page.url.pathname);
+		const { id, name, color, icon } = appContext.user;
+		if (!browser || isPublicPath(page.url.pathname) || id <= 0) souls.leave();
+		else souls.enter({ id, name, color, icon });
 	});
 
 	function prefersReducedMotion(): boolean {
@@ -244,15 +242,6 @@
 		}
 	}
 
-	async function pingPresenceForPath(path: string) {
-		if (!browser || isPublicPath(path)) return;
-
-		try {
-			if (appContext.user.id <= 0) return;
-			await api.presence.ping({ userId: appContext.user.id });
-		} catch {}
-	}
-
 	function toggleTheme() {
 		appContext.theme = theme === 'dark' ? 'light' : 'dark';
 		closeSettings();
@@ -293,14 +282,7 @@
 
 		closeSettings();
 		try {
-			const userId = appContext.user.id;
-			if (userId > 0) {
-				await api.rooms.action({
-					code: roomCode,
-					userId,
-					action: { type: 'leave', actorId: playerIdForUser(userId) },
-				});
-			}
+			if (appContext.user.id > 0) await rooms.leave(roomCode, $state.snapshot(appContext.user));
 		} catch {}
 		await goto(`/lobby${page.url.search}${page.url.hash}`, { noScroll: true });
 	}
