@@ -56,3 +56,40 @@ jobs:
           path: apps/ui/build
           if-no-files-found: error
           retention-days: 7
+
+  deploy:
+    name: Deploy phantom-ink.stf.lol
+    needs: [bun]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      CI: 'true'
+      LEFTHOOK: '0'
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets with 'bun run secrets:github'."
+            exit 1
+          fi
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Deploy
+        run: bun run deploy
+      - name: Check the site
+        run: |
+          curl --fail --silent --show-error https://phantom-ink.stf.lol/ | grep -q '<html'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' https://phantom-ink.stf.lol/signal)" = 426
+          curl --fail --silent --show-error https://phantom-ink.stf.lol/api/rpc/status -X POST -H 'content-type: application/json' -d '{}' | grep -q '"ok":true'

@@ -18,7 +18,7 @@
 		{
 			"binding": "DB",
 			"database_name": "phantom-ink",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "12c82396-aeec-4737-b757-1e2d058c4c77",
 			"migrations_dir": "migrations",
 		},
 	],

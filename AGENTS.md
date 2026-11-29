@@ -1,6 +1,6 @@
 # Stack
 
-- Runtime: Bun API server
+- Runtime: Cloudflare Worker (API and signaling), Bun for tooling
 - Language: TypeScript, Svelte
 - UI: SvelteKit SPA
 - Styling: Svelte CSS with Tailwind CSS v4 available
@@ -11,8 +11,13 @@
 
 # Architecture
 
-- Vite serves the UI in dev and proxies same-origin `/api/*` requests to Bun.
-- The Bun server owns API routes and serves the built UI for `bun run start`.
+- A room has no server. Every browser in it holds the whole room, one of them hosts it and applies everyone's actions with `nextOnlineRoomState` (`packages/shared/src/onlineGame.ts`), and when that one leaves another carries on from the room it held. This is `joinRoom` from `@stefan.inc/game-networking` (`~/code/game-networking`); a networking fix that is not about this game is made there and released, never patched in here.
+- `apps/ui/src/lib/rooms.ts` is all of the networking: `rooms` (create, join, act, watch, leave, and the lobby's directory, which is what each room's host publishes about it) and `souls` (who is about: everyone with a profile meets in one room whose host keeps the list). The hosting browser takes a player out of a lobby once their browser has been gone thirty seconds.
+- Players are trusted. Every browser holds the whole room, the secret word included; `GameScreen.svelte` shows each role what it may see.
+- A browser keeps the room it last sat in in localStorage (`room`), with its version, and offers it back when it returns, so a room everyone left at once comes back at the newest state anyone held.
+- `apps/server` is a Cloudflare Worker: `/signal` introduces the browsers of a room, `/api/rpc` (oRPC, `packages/shared/src/rpc.ts`) keeps who the players are in D1, and everything else is the built UI. Its tables are `apps/server/migrations`; Drizzle's definitions are `packages/shared/src/db/schema.ts`.
+- Vite serves the UI in dev and passes same-origin `/api/*` and `/signal` to the Worker under `wrangler dev`.
+- Production is https://phantom-ink.stf.lol. CI's `deploy` job deploys it on every push to master, after the checks pass; `bun run deploy` does the same from a Mac with env-manager prod's Cloudflare credentials in the environment (`env-manager run --env prod -- bun run deploy`). `bun run secrets:github` sets the repository secrets CI uses.
 - Shared environment parsing lives in `packages/shared/src/env.ts`.
 
 # Environment

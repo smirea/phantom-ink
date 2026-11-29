@@ -11,7 +11,7 @@
 	"dependencies": {
 		"@lucide/svelte": "^1.20.0",
 		"@orpc/client": "^1.14.6",
-		"@stefan.inc/game-networking": "^0.3.0",
+		"@stefan.inc/game-networking": "^0.3.1",
 		"@sveltejs/adapter-static": "^3.0.9",
 		"@sveltejs/kit": "^2.48.4",
 		"es-toolkit": "^1.47.1",

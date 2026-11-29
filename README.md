@@ -12,9 +12,10 @@ Design language notes live in [design.md](./design.md).
 
 ## Architecture
 
-- `apps/server`: Bun API server. It stores users, rooms, and reducer actions in SQLite through Drizzle, rebuilds room state from the action log, and streams room snapshots over SSE.
-- `apps/ui`: SvelteKit SPA. Vite proxies same-origin `/api/*` requests to the Bun server in development.
-- `packages/shared`: shared TypeScript state, room types, and reducer-like actions used by both server and client.
+- A room has no server. Every browser in it holds the whole room, one of them hosts it and applies everyone's actions with the shared reducer, and when that one leaves another carries on from the room it held. This is [`@stefan.inc/game-networking`](https://github.com/smirea/game-networking), peer to peer over WebRTC.
+- `apps/server`: a Cloudflare Worker. It introduces the browsers of a room to one another (`/signal`), keeps who the players are in D1 through Drizzle (`/api/rpc`), and serves the built UI. It is https://phantom-ink.stf.lol.
+- `apps/ui`: SvelteKit SPA. Vite passes same-origin `/api/*` and `/signal` to the Worker in development. `src/lib/rooms.ts` is all of the networking.
+- `packages/shared`: shared TypeScript state, room types, and the reducer the hosting browser applies.
 
 Rooms use four-letter codes. Client identity is stored in localStorage, namespaced by `?DEBUG_ID=` so multiple browser tabs can act as separate users.
 
@@ -22,11 +23,10 @@ Rooms use four-letter codes. Client identity is stored in localStorage, namespac
 
 ```sh
 bun install
-bun run db push
 bun run dev
 ```
 
-Drizzle owns the SQLite schema. This project does not keep migrations; when the schema changes, reset the local database with `trash .data/phantom-ink.sqlite*` and run `bun run db push` again.
+`bun run dev` runs the Worker under `wrangler dev` with a local database, whose tables come from `apps/server/migrations`.
 
 Local UI host: http://phantom-ink.localhost (via localias)
 

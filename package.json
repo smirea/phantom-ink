@@ -21,7 +21,8 @@
 		"ui:check": "bun --filter @repo/ui check",
 		"ui:dev": "bun --filter @repo/ui dev --host 127.0.0.1",
 		"ui:preview": "bun --filter @repo/ui preview",
-		"deploy": "bun --filter @repo/ui build && bun --filter @repo/server deploy"
+		"deploy": "bun --filter @repo/ui build && bun --filter @repo/server deploy",
+		"secrets:github": "env-manager sync github prod"
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.4",

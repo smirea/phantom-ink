@@ -11,3 +11,5 @@ The pre-commit hook already ran lint, the type check, and the tests before the c
 env-manager never runs in CI. Bun loads the tracked `.env` defaults, and the workspace scripts read `../../.env` explicitly, so keep those defaults harmless and complete enough for CI.
 
 `mac-update.yml` is separate: on every `master` push it asks the Mac host to pull and redeploy the app.
+
+On `master`, the `deploy` job runs after the checks pass: `bun run deploy` builds the UI, applies the D1 migrations and deploys the Worker to phantom-ink.stf.lol, then checks that the site, `/signal` and the API answer. Its Cloudflare credentials are the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets, set from env-manager prod with `bun run secrets:github`.
