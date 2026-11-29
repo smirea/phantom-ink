@@ -92,7 +92,11 @@ class RoomLink {
 			...(resume ? { resume } : {}),
 		});
 		this.session.on('state', () => this.show());
-		this.session.on('status', () => this.show());
+		this.session.on('status', status => {
+			// An action that was on its way when the link went will not be answered over it.
+			if (status !== 'connected') this.failAnswers(new Error('Reconnecting to the room. Try again.'));
+			this.show();
+		});
 		this.session.on('role', () => {
 			// Whoever was asked did not answer before the room changed hands; the action can be sent again.
 			this.failAnswers(new Error('The room changed hands. Try again.'));
@@ -209,6 +213,8 @@ class RoomLink {
 	}
 
 	private show() {
+		// A room this browser was turned away from has nothing more to show, and its last word stays on screen.
+		if (this.failure) return;
 		const state = this.state;
 		if (state) {
 			if (state.members.some(member => member.userId === this.userId)) {
@@ -416,6 +422,8 @@ export const souls = {
 		});
 		soulsSession = session;
 		session.on('state', showSouls);
+		// Another tab of this soul's holds its place among the souls now, which needs no telling.
+		session.on('error', () => {});
 		session.on('status', announceSoul);
 		session.on('role', announceSoul);
 		session.on('peers', () => keepSouls(all => all));

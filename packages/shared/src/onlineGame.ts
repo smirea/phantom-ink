@@ -320,6 +320,9 @@ export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoom
 
 	switch (action.type) {
 		case 'leave':
+			// A game under way keeps its players: it cannot go on without one of them, and they sit back down when they
+			// return. They leave for good from the lobby or once the game is over.
+			if (state.phase === 'playing' && actor.role !== 'spectator' && !isGameOver(state)) return false;
 			state.members = state.members.filter(member => member.id !== action.actorId);
 			state.readyPlayerIds = state.readyPlayerIds.filter(id => id !== action.actorId);
 			state.votes = pruneVotes(state);

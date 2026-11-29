@@ -105,6 +105,20 @@ describe('online room', () => {
 		expect(state.gameState?.state).toBe('setupWord');
 	});
 
+	test('a player who leaves a game under way keeps their seat, while a spectator leaves at once', () => {
+		const state = createPlayingRoom();
+		const spirit = memberForUser(state, currentSpiritUserId(state));
+		const seated = state.members.length;
+
+		expect(applyOnlineRoomAction(state, { type: 'leave', actorId: spirit.id })).toBe(false);
+		expect(state.members).toHaveLength(seated);
+
+		applyOnlineRoomAction(state, { type: 'join', actorId: playerIdForUser(9), userId: 9, name: 'Late soul' });
+		expect(memberForUser(state, 9).role).toBe('spectator');
+		expect(applyOnlineRoomAction(state, { type: 'leave', actorId: playerIdForUser(9) })).toBe(true);
+		expect(state.members).toHaveLength(seated);
+	});
+
 	test('a finished game returns to the lobby by consensus and the next game picks spirits who have not been one yet', () => {
 		const state = createPlayingRoom();
 		const firstSpirits = {
