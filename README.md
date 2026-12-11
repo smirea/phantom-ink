@@ -28,7 +28,7 @@ bun run dev
 
 `bun run dev` runs the Worker under `wrangler dev` with a local database, whose tables come from `apps/server/migrations`.
 
-Local UI host: http://phantom-ink.localhost (via localias)
+Local UI host: https://phantom-ink.localhost (via `mpm`)
 
 Checks:
 
