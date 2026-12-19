@@ -1,10 +1,13 @@
 #!/usr/bin/env bun
+import { mkdirSync } from 'node:fs';
 import { env } from 'node:process';
 
 // The Worker under `wrangler dev`, with a local database: the user API and the signaling the rooms meet through.
 const port = Number(env.PORT);
 if (!Number.isInteger(port)) throw new Error('PORT is not set');
 const cwd = new URL('..', import.meta.url).pathname;
+// Wrangler checks the assets directory even when Vite serves the UI before the first build.
+mkdirSync(new URL('../../ui/build/', import.meta.url), { recursive: true });
 
 const migrate = Bun.spawnSync(['bun', 'x', 'wrangler', 'd1', 'migrations', 'apply', 'phantom-ink', '--local'], {
 	cwd,
