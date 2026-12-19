@@ -19,7 +19,7 @@
       "dependencies": {
         "@orpc/server": "^1.14.6",
         "@repo/shared": "workspace:*",
-        "@stefan.inc/game-networking": "^0.4.0",
+        "@stefan.inc/game-networking": "^0.6.0",
         "drizzle-orm": "^0.45.2",
       },
       "devDependencies": {
@@ -32,14 +32,14 @@
       "dependencies": {
         "@lucide/svelte": "^1.20.0",
         "@orpc/client": "^1.14.6",
-        "@stefan.inc/game-networking": "^0.4.0",
+        "@stefan.inc/boardgame-engine": "^0.6.4",
+        "@stefan.inc/game-networking": "^0.6.0",
         "@stefan.inc/local-storage": "^0.1.0",
         "@sveltejs/adapter-static": "^3.0.9",
         "@sveltejs/kit": "^2.48.4",
         "es-toolkit": "^1.47.1",
         "svelte": "^5.41.3",
         "vite": "^7.1.12",
-        "xstate": "^5.32.1",
       },
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.0",
@@ -52,10 +52,9 @@
       "name": "@repo/shared",
       "dependencies": {
         "@orpc/contract": "^1.14.6",
+        "@stefan.inc/boardgame-engine": "^0.6.4",
         "drizzle-orm": "^0.45.2",
         "es-toolkit": "^1.47.1",
-        "immer": "^11.1.8",
-        "xstate": "^5.32.1",
         "zod": "^4.4.3",
       },
     },
@@ -369,7 +368,9 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.4.0", "", {}, "sha512-2CEbbyk8xLw+vy7jTtaDjlTNt/8FAJastBkP0upjblfl8k5jPWbtwVWrqACYeYSzpV2X5mREuGjKVla3q6fr2A=="],
+    "@stefan.inc/boardgame-engine": ["@stefan.inc/boardgame-engine@0.6.4", "", { "dependencies": { "immer": "^11.2.10" }, "peerDependencies": { "@stefan.inc/feedback-engine": ">=1.12.0", "@stefan.inc/game-networking": ">=0.5.0", "@threlte/core": ">=8.0.0", "@threlte/extras": ">=9.0.0", "svelte": ">=5.29.0", "three": ">=0.170.0" }, "optionalPeers": ["@stefan.inc/feedback-engine", "@stefan.inc/game-networking", "@threlte/core", "@threlte/extras", "svelte", "three"] }, "sha512-dYOv/aeJb7EKA7eqEZufkgzd1LFSdIuUbobXCBDfeS071m7lBx/5DVlwa96E0uAoErEOMe9uXfqo/1kcKd+e2A=="],
+
+    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.6.0", "", {}, "sha512-qL7zLkO8JaQI1QkHspdBNNgObgX/bkfGRCqPY0w3GugIAklODrHToWch5OPS4WWHQD2wELXbbWEXxwnNATCB1A=="],
 
     "@stefan.inc/local-storage": ["@stefan.inc/local-storage@0.1.0", "", { "peerDependencies": { "react": ">=18.0.0", "svelte": ">=5.7.0" }, "optionalPeers": ["react", "svelte"] }, "sha512-NZbj6torJ+PwbDYjLJY+LmeYadYGu53LFvBgPhmfmvNgdLxNcRDb3rMOhjit97dBdihvC4nVc6K9SoFm23ilaA=="],
 
@@ -579,7 +580,7 @@
 
     "humanize-ms": ["humanize-ms@1.2.1", "", { "dependencies": { "ms": "^2.0.0" } }, "sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ=="],
 
-    "immer": ["immer@11.1.8", "", {}, "sha512-/tbkHMW7y10Lx6i1crLjD4/OhNkRG+Fo7byZHtah0547nIeXYcpIXaUh0IAQY6gO5459qpGGYapcEOHtFXkIuA=="],
+    "immer": ["immer@11.2.15", "", {}, "sha512-KbRz5Jw/RH4d3OYZrRLqoSLS6E7/8HP2MN31oxO9ZnLaWgEEHIyR7cByB+JbfTCrir4m3CYsP079x5FVYMN7ug=="],
 
     "is-fullwidth-code-point": ["is-fullwidth-code-point@3.0.0", "", {}, "sha512-zymm5+u+sCsSWyD9qNaejV3DFvhCKclKdizYaJUuHA83RLjb7nSuGnddCHGv0hk+KY7BMAlsWeK4Ueg6EV6XQg=="],
 
@@ -762,8 +763,6 @@
     "wrap-ansi": ["wrap-ansi@7.0.0", "", { "dependencies": { "ansi-styles": "^4.0.0", "string-width": "^4.1.0", "strip-ansi": "^6.0.0" } }, "sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q=="],
 
     "ws": ["ws@8.21.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g=="],
-
-    "xstate": ["xstate@5.32.1", "", {}, "sha512-IGX9q5vEOplWjVq79edfgjJfVV/lXCup9p/fQGgUabAveZrlRwWJ/mC2iZEE7wswXbWITBCoS7gmoFfcuWAwsQ=="],
 
     "y18n": ["y18n@5.0.8", "", {}, "sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA=="],
 

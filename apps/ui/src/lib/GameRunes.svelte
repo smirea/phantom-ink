@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { gameConfig as config, seededNumber } from '@repo/shared/game';
+	import { gameConfig as config } from '@repo/shared/game';
+	import { hashSeed } from '@stefan.inc/boardgame-engine';
 	import { range } from 'es-toolkit';
 
 	type RuneSize =
@@ -26,16 +27,16 @@
 	const className = $derived(['rune-word', cls].filter(Boolean).join(' '));
 
 	function wordRunes(): string[][] {
-		const seed = seededNumber(hash);
+		const seed = hashSeed(hash);
 		return range(words).map(wordIndex => {
-			const wordSeed = seededNumber(`${hash}:${wordIndex}`);
+			const wordSeed = hashSeed(`${hash}:${wordIndex}`);
 			const length = min + (wordSeed % (max - min + 1));
 			return range(length).map(index => config.runes[(seed + wordIndex * 23 + index * 7) % config.runes.length]);
 		});
 	}
 
 	function runeStyle(runeHash: string): string {
-		const seed = seededNumber(runeHash);
+		const seed = hashSeed(runeHash);
 		const direction = seed % 2 ? 1 : -1;
 		return [
 			`--rune-delay: -${seed % 2600}ms`,

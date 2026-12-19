@@ -8,7 +8,7 @@
 	import { rooms } from '$lib/rooms';
 	import { getAppContext } from '$lib/appContext';
 	import { optimisticNewRoom } from '$lib/optimisticRoom.svelte';
-	import { applyPhantomInkGameAction, type GameEvent, type PhantomInkGameState } from '@repo/shared/game';
+	import { nextGameState, type GameEvent, type PhantomInkGameState } from '@repo/shared/game';
 	import {
 		playerIdForUser,
 		type PlayerId,
@@ -380,9 +380,9 @@
 			return;
 		}
 
-		const next = structuredClone($state.snapshot(room.gameState));
+		let next = $state.snapshot(room.gameState);
 		for (const pending of pendingGameActions) {
-			applyPhantomInkGameAction(next, pending.event);
+			next = nextGameState(next, pending.event);
 		}
 		optimisticGameState = next;
 	}

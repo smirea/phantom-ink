@@ -1,9 +1,9 @@
+import { createRng, pickOne, sanitizeLobbyPlayerName } from '@stefan.inc/boardgame-engine';
 import { countBy, difference, intersection, uniq, uniqBy } from 'es-toolkit';
 import {
-	applyPhantomInkGameAction,
+	nextGameState,
 	canAnswerSpirit,
 	createInitialGameState,
-	seededNumber,
 	type GameEvent,
 	type PhantomInkGameAction,
 	type PhantomInkGameState,
@@ -207,7 +207,7 @@ export function nextOnlineRoomState(
 	action: OnlineRoomAction,
 	env?: OnlineRoomEnv,
 ): OnlineRoomState {
-	const next = structuredClone(state);
+	const next = action.type === 'game-action' ? { ...state } : structuredClone(state);
 	if (!applyOnlineRoomAction(next, action, env)) return state;
 	next.v = state.v + 1;
 	return next;
@@ -229,9 +229,8 @@ export function createInitialOnlineRoomState(): OnlineRoomState {
 }
 
 export function sanitizePlayerName(value: string): string | null {
-	const trimmed = value.trim().replace(/\s+/g, ' ');
-	if (trimmed.length < MIN_PLAYER_NAME_LENGTH) return null;
-	return trimmed.slice(0, MAX_PLAYER_NAME_LENGTH);
+	const trimmed = sanitizeLobbyPlayerName(value, MAX_PLAYER_NAME_LENGTH);
+	return trimmed.length < MIN_PLAYER_NAME_LENGTH ? null : trimmed;
 }
 
 export function isValidPlayerName(value: string): boolean {
@@ -398,12 +397,13 @@ export function applyOnlineRoomAction(state: OnlineRoomState, action: OnlineRoom
 			if (state.phase !== 'playing' || !state.gameState) return false;
 			if (!canApplyGameAction(state.gameState, actor, action.action)) return false;
 
-			const wasOver = isGameOver(state);
-			const changed = applyPhantomInkGameAction(state.gameState, action.action);
-			if (changed && !wasOver && isGameOver(state)) {
+			const next = nextGameState(state.gameState, action.action);
+			if (next === state.gameState) return false;
+			state.gameState = next;
+			if (isGameOver(state)) {
 				state.endedAt = env?.now?.() ?? new Date().toISOString();
 			}
-			return changed;
+			return true;
 		}
 		case 'load-state':
 			state.phase = 'playing';
@@ -524,12 +524,11 @@ function getStartProblem(state: OnlineRoomState): string | null {
 }
 
 export function selectRoomVoteSummaries(state: OnlineRoomState): RoomVoteSummary[] {
-	const normalizedState = normalizeOnlineRoomState(structuredClone(state));
 	return [
-		buildVoteSummary(normalizedState, 'ready', 'Ready'),
-		buildVoteSummary(normalizedState, 'new-game', 'New game'),
-		buildVoteSummary(normalizedState, 'word-mode:standard', 'Standard words'),
-		buildVoteSummary(normalizedState, 'word-mode:custom', 'Custom words'),
+		buildVoteSummary(state, 'ready', 'Ready'),
+		buildVoteSummary(state, 'new-game', 'New game'),
+		buildVoteSummary(state, 'word-mode:standard', 'Standard words'),
+		buildVoteSummary(state, 'word-mode:custom', 'Custom words'),
 	];
 }
 
@@ -593,23 +592,23 @@ function finalizeVotes(state: OnlineRoomState, env?: OnlineRoomEnv): void {
 		state.phase = 'playing';
 		state.gameId = env?.createGameId?.() ?? crypto.randomUUID();
 		state.endedAt = null;
-		state.gameState = createRoomGameState(state);
+		state.gameState = createRoomGameState(state, state.gameId);
 		state.spiritHistory.push(state.gameState.context.teams.sun.spirit, state.gameState.context.teams.moon.spirit);
 		state.readyPlayerIds = [];
 		state.votes = [];
 	}
 }
 
-function createRoomGameState(state: OnlineRoomState): PhantomInkGameState {
+function createRoomGameState(state: OnlineRoomState, seed: string): PhantomInkGameState {
 	const seated = state.members.filter(member => member.role !== 'spectator');
 	const playersByTeam = {
 		sun: seated.filter(member => member.team === 'sun').map(member => member.userId),
 		moon: seated.filter(member => member.team === 'moon').map(member => member.userId),
 	};
 
-	const seed = [state.v, state.wordMode, playersByTeam.sun.join(','), playersByTeam.moon.join(',')].join(':');
 	return createInitialGameState({
 		playersByTeam,
+		wordCardId: state.wordMode === 'custom' ? null : undefined,
 		spiritByTeam: {
 			sun: nextSpirit(playersByTeam.sun, state.spiritHistory, `${seed}:sun`),
 			moon: nextSpirit(playersByTeam.moon, state.spiritHistory, `${seed}:moon`),
@@ -622,7 +621,7 @@ function nextSpirit(players: Array<User['id']>, history: Array<User['id']>, seed
 	const gamesByPlayer = countBy(history, userId => userId);
 	const fewestGames = Math.min(...players.map(userId => gamesByPlayer[userId] ?? 0));
 	const candidates = players.filter(userId => (gamesByPlayer[userId] ?? 0) === fewestGames);
-	return candidates[seededNumber(seed) % candidates.length]!;
+	return pickOne(createRng(seed), candidates);
 }
 
 function clearReady(state: OnlineRoomState): void {

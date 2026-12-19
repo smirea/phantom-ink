@@ -11,14 +11,14 @@
 	"dependencies": {
 		"@lucide/svelte": "^1.20.0",
 		"@orpc/client": "^1.14.6",
-		"@stefan.inc/game-networking": "^0.4.0",
+		"@stefan.inc/boardgame-engine": "^0.6.4",
+		"@stefan.inc/game-networking": "^0.6.0",
 		"@stefan.inc/local-storage": "^0.1.0",
 		"@sveltejs/adapter-static": "^3.0.9",
 		"@sveltejs/kit": "^2.48.4",
 		"es-toolkit": "^1.47.1",
 		"svelte": "^5.41.3",
-		"vite": "^7.1.12",
-		"xstate": "^5.32.1"
+		"vite": "^7.1.12"
 	},
 	"devDependencies": {
 		"@tailwindcss/vite": "^4.3.0",

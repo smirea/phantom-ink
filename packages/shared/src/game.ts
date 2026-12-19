@@ -1,6 +1,5 @@
-import { range, sample, shuffle, uniq } from 'es-toolkit';
-import { produce } from 'immer';
-import { assign, createActor, enqueueActions, setup } from 'xstate';
+import { createRng, createStackEngine, emitFrames, pickOne, StandardDeck } from '@stefan.inc/boardgame-engine';
+import { range, uniq } from 'es-toolkit';
 import { board, questions, words, type QuestionCard, type WordCard } from './data';
 import type { User } from './db/schema';
 import { TEAMS, type Team } from './types';
@@ -46,15 +45,14 @@ export interface TeamState {
 export interface GameContext {
 	seed: string | null;
 	currentTeam: Team;
-	wordCardId: WordCard['id'];
+	wordCardId: WordCard['id'] | null;
 	word: string;
 	discardedQuestionsDeck: Array<QuestionCard['id']>;
 	teams: Record<Team, TeamState>;
 	voting: Partial<Record<VoteType, Partial<Record<User['id'], VoteOption[]>>>>;
 }
 
-export type GameEvent =
-	| { type: 'start' }
+type GameMove =
 	| { type: 'pickWord'; word: string }
 	| { type: 'eyeHint' }
 	| { type: 'pickHint'; clueId: string }
@@ -62,9 +60,13 @@ export type GameEvent =
 	| { type: 'guessLetter'; letter: string }
 	| { type: 'ask' }
 	| { type: 'pickQuestions'; questionIds: [QuestionCard['id'], QuestionCard['id']] }
-	| { type: 'answer'; questionId: QuestionCard['id']; clue: string }
 	| { type: 'silencio' }
-	| { type: 'getClue' }
+	| { type: 'getClue' };
+
+export type GameEvent =
+	| GameMove
+	| { type: 'start' }
+	| { type: 'answer'; questionId: QuestionCard['id']; clue: string }
 	| { type: 'vote'; action: VoteType; option: VoteOption; userId: User['id'] }
 	| { type: 'debugSetState'; state: GameState; team: Team }
 	| { type: 'debugSetTeam'; state: GameState; team: Team };
@@ -76,7 +78,7 @@ export type VoteConfig = {
 	mode: 'anySpirit' | 'activeMedium';
 	count: number;
 	choices: (ctx: GameContext) => VoteOption[];
-	event: (ctx: GameContext, options: VoteOption[]) => GameEvent | null;
+	event: (ctx: GameContext, options: VoteOption[]) => GameMove | null;
 };
 
 export const teams = TEAMS;
@@ -93,9 +95,11 @@ export const votingConfig = {
 		activeState: 'setupWord',
 		mode: 'anySpirit',
 		count: 1,
-		choices: (ctx: GameContext) => range(wordCard(ctx).words.length),
-		event: (ctx: GameContext, [option]: VoteOption[]) =>
-			typeof option === 'number' ? { type: 'pickWord', word: wordCard(ctx).words[option] } : null,
+		choices: (ctx: GameContext) => (ctx.wordCardId === null ? proposedWords(ctx) : range(wordCard(ctx).words.length)),
+		event: (ctx: GameContext, [option]: VoteOption[]) => ({
+			type: 'pickWord',
+			word: typeof option === 'number' ? wordCard(ctx).words[option] : option,
+		}),
 	},
 	mediumAction: {
 		activeState: 'mediumsTurn',
@@ -148,236 +152,198 @@ export const votingConfig = {
 	},
 } satisfies Record<VoteType, VoteConfig>;
 
-export const gameMachine = setup({
-	types: {
-		context: {} as GameContext,
-		events: {} as GameEvent,
-	},
-	actions: {
-		setupGame: assign(() => createInitialContext()),
-		setWord: assign(({ event }) => {
-			if (event.type !== 'pickWord') return {};
-			return { currentTeam: 'sun' as Team, word: sanitizePhrase(event.word) };
-		}),
-		drawQuestionHand: assign(({ context }) => drawQuestionHand(context)),
-		pickQuestions: assign(({ context, event }) => {
-			if (event.type !== 'pickQuestions') return {};
-			const picked = event.questionIds.slice(0, gameConfig.questionsGivenToSpirit);
-			return produce(context, draft => {
-				const team = draft.teams[draft.currentTeam];
-				team.questions = team.questions.filter(id => !picked.includes(id));
-				team.spiritQuestionPicks = picked;
-			});
-		}),
-		answerQuestion: assign(({ context, event }) => {
-			if (event.type !== 'answer') return {};
-			return produce(context, draft => {
-				const teamKey = draft.currentTeam;
-				const team = draft.teams[teamKey];
-				const questionId = team.spiritQuestionPicks.includes(event.questionId)
-					? event.questionId
-					: team.spiritQuestionPicks[0];
-				if (!questionId) return;
-				const discardedQuestionId = team.spiritQuestionPicks.find(id => id !== questionId);
+function proposedWords(context: GameContext): string[] {
+	return uniq(
+		Object.values(context.voting.pickWord ?? {})
+			.flat()
+			.filter((word): word is string => typeof word === 'string'),
+	);
+}
 
+export interface PhantomInkGameState {
+	state: GameState;
+	context: GameContext;
+}
+
+export type PhantomInkGameAction = GameEvent;
+
+export function createInitialGameState(input: Parameters<typeof createInitialContext>[0] = {}): PhantomInkGameState {
+	return { state: 'setupWord', context: createInitialContext(input) };
+}
+
+// Only settled phases cross the wire. Consensus and turn changes resolve within the same step.
+type Frame = { t: 'move'; move: GameMove } | { t: 'nextTurn' } | { t: 'beginTurn' };
+type EngineState = { game: PhantomInkGameState; stack: Frame[] };
+
+function checkCommand({ game: { state, context } }: EngineState, event: GameEvent): string | null {
+	const team = context.teams[context.currentTeam];
+	switch (event.type) {
+		case 'vote': {
+			const { action, userId, option } = event;
+			if (!Object.hasOwn(votingConfig, action) || !canVote(state, context, action, userId)) return 'Cannot vote now';
+			if (action === 'pickWord' && context.wordCardId === null) {
+				return typeof option === 'string' && option && sanitizePhrase(option) === option ? null : 'Invalid word';
+			}
+			const choices: VoteOption[] = votingConfig[action].choices(context);
+			return choices.includes(option) ? null : 'Invalid choice';
+		}
+		case 'answer':
+			if (state !== 'spiritAnswers' || !team.spiritQuestionPicks.includes(event.questionId)) return 'Invalid question';
+			return sanitizePhrase(event.clue) ? null : 'Empty clue';
+		case 'debugSetState':
+		case 'debugSetTeam':
+			return null;
+		default:
+			return 'A move requires consensus';
+	}
+}
+
+export const gameEngine = createStackEngine<EngineState, Frame, GameEvent>({
+	getStack: state => state.stack,
+	isWait: () => false,
+	check: checkCommand,
+	apply({ game, stack }, event) {
+		const ctx = game.context;
+		const team = ctx.teams[ctx.currentTeam];
+		switch (event.type) {
+			case 'vote': {
+				toggleVote(ctx, event.action, event.userId, event.option);
+				const move = consensusEvent(game.state, ctx, event.action);
+				if (move) {
+					delete ctx.voting[event.action];
+					emitFrames(stack, { t: 'move', move });
+				}
+				break;
+			}
+			case 'answer':
 				team.board.push({
 					type: 'clue',
 					value: '',
 					fullValue: sanitizePhrase(event.clue),
-					questionId,
-					discardedQuestionId,
+					questionId: event.questionId,
+					discardedQuestionId: team.spiritQuestionPicks.find(id => id !== event.questionId),
 				});
-				draft.discardedQuestionsDeck = uniq([...draft.discardedQuestionsDeck, ...team.spiritQuestionPicks]);
+				ctx.discardedQuestionsDeck.push(...team.spiritQuestionPicks);
 				team.spiritQuestionPicks = [];
-			});
-		}),
-		giveEyeHint: assign(({ context, event }) => {
-			if (event.type !== 'pickHint') return {};
-			const row = context.teams[context.currentTeam].board.length;
-			return revealClue(context, event.clueId, boardEntryId(context.currentTeam, row));
-		}),
-		giveNextLetterClue: assign(({ context }) => {
-			const clue = getCurrentClue(context);
-			const index = context.teams[context.currentTeam].board.length - 1;
-			return clue ? revealClue(context, boardEntryId(context.currentTeam, index)) : {};
-		}),
-		startGuess: assign(({ context }) => {
-			const teamKey = context.currentTeam;
-			const team = context.teams[teamKey];
-			if (team.board.length >= board.turns) return {};
-			const entry: BoardEntry = {
-				type: 'guess',
-				value: '',
-			};
-			return produce(context, draft => {
-				draft.teams[teamKey].board.push(entry);
-			});
-		}),
-		recordGuessLetter: assign(({ context, event }) => {
-			if (event.type !== 'guessLetter') return {};
-			return updateLastGuess(context, event.letter);
-		}),
-		recordVote: enqueueActions(({ self, context, event, enqueue }) => {
-			if (event.type !== 'vote') return;
-
-			const state = self.getSnapshot().value as GameState;
-			const nextContext = toggleVote(state, context, event.action, event.userId, event.option);
-			if (nextContext === context) return;
-
-			const nextEvent = consensusEvent(state, nextContext, event.action);
-			enqueue.assign(() => {
-				if (!nextEvent) return nextContext;
-
-				return produce(nextContext, draft => {
-					delete draft.voting[event.action];
-				});
-			});
-			if (nextEvent) enqueue.raise(nextEvent);
-		}),
-		setupNextTurn: assign(({ context }) => ({
-			currentTeam: context.currentTeam === 'sun' ? 'moon' : 'sun',
-		})),
-		debugSetTeam: assign(({ context, event }) => {
-			if (event.type !== 'debugSetState' && event.type !== 'debugSetTeam') return {};
-			const next = { ...context, currentTeam: event.team };
-			return event.type === 'debugSetState' && event.state === 'mediumsAsk' ? drawQuestionHand(next) : next;
-		}),
+				game.state = 'mediumsGetClues';
+				break;
+			case 'debugSetState':
+			case 'debugSetTeam':
+				ctx.voting = {};
+				ctx.currentTeam = event.team;
+				game.state = event.state;
+				if (
+					event.state === 'mediumsGetClues' &&
+					(!getCurrentClue(ctx) || isBoardEntryDone(ctx, ctx.teams[event.team].board.at(-1)))
+				)
+					emitFrames(stack, { t: 'nextTurn' });
+				if (event.state === 'nextTurn') emitFrames(stack, { t: 'nextTurn' });
+				if (event.state === 'mediumsTurn' || event.state === 'mediumsAsk') drawQuestionHand(ctx);
+				if (event.state === 'guessing' && ctx.teams[event.team].board.at(-1)?.type !== 'guess') {
+					emitFrames(stack, { t: 'move', move: { type: 'guess' } });
+				}
+				break;
+		}
 	},
-}).createMachine({
-	id: 'phantomInk',
-	context: createInitialContext(),
-	initial: 'start',
-	on: {
-		start: { target: '.setupWord', actions: 'setupGame' },
-		vote: { actions: 'recordVote' },
-		debugSetTeam: { actions: 'debugSetTeam' },
-		debugSetState: gameStates.map(state => ({
-			guard: ({ event }) => event.type === 'debugSetState' && event.state === state,
-			target: `.${state}`,
-			actions: 'debugSetTeam',
-		})),
-	},
-	states: {
-		start: {},
-		setupWord: {
-			on: {
-				pickWord: { target: 'mediumsTurn', actions: 'setWord' },
-			},
-		},
-		mediumsTurn: {
-			entry: 'drawQuestionHand',
-			on: {
-				eyeHint: { guard: ({ context }) => hasEyeHint(context), target: 'eyeHint' },
-				guess: 'guessing',
-				ask: 'mediumsAsk',
-			},
-		},
-		eyeHint: {
-			on: {
-				pickHint: { target: 'mediumsTurn', actions: 'giveEyeHint' },
-			},
-		},
-		guessing: {
-			entry: 'startGuess',
-			on: {
-				guessLetter: [
-					{
-						guard: ({ context, event }) =>
-							event.type === 'guessLetter' && nextGuess(context, event.letter).value === context.word,
-						target: 'win',
-						actions: 'recordGuessLetter',
-					},
-					{
-						guard: ({ context, event }) => event.type === 'guessLetter' && !nextGuess(context, event.letter).valid,
-						target: 'nextTurn',
-						actions: 'recordGuessLetter',
-					},
-					{ actions: 'recordGuessLetter' },
-				],
-			},
-		},
-		mediumsAsk: {
-			on: {
-				pickQuestions: { target: 'spiritAnswers', actions: 'pickQuestions' },
-			},
-		},
-		spiritAnswers: {
-			on: {
-				answer: { target: 'mediumsGetClues', actions: 'answerQuestion' },
-			},
-		},
-		mediumsGetClues: {
-			always: {
-				guard: ({ context }) => {
-					const clue = getCurrentClue(context);
-					return !clue || isBoardEntryDone(context, clue);
-				},
-				target: 'nextTurn',
-			},
-			on: {
-				getClue: {
-					guard: ({ context }) => {
-						const clue = getCurrentClue(context);
-						return Boolean(clue && !isBoardEntryDone(context, clue));
-					},
-					actions: 'giveNextLetterClue',
-				},
-				silencio: 'nextTurn',
-			},
-		},
-		nextTurn: {
-			entry: 'setupNextTurn',
-			always: [
-				{
-					guard: ({ context }) =>
-						context.teams.sun.board.length < board.turns || context.teams.moon.board.length < board.turns,
-					target: 'mediumsTurn',
-				},
-				{ target: 'lose' },
-			],
-		},
-		win: {},
-		lose: {},
+	runAuto({ game, stack }, frame) {
+		const ctx = game.context;
+		const team = ctx.teams[ctx.currentTeam];
+		if (frame.t === 'nextTurn') {
+			ctx.currentTeam = ctx.currentTeam === 'sun' ? 'moon' : 'sun';
+			if (teams.every(key => ctx.teams[key].board.length >= board.turns)) game.state = 'lose';
+			else emitFrames(stack, { t: 'beginTurn' });
+			return;
+		}
+		if (frame.t === 'beginTurn') {
+			drawQuestionHand(ctx);
+			game.state = 'mediumsTurn';
+			return;
+		}
+		const move = frame.move;
+		switch (move.type) {
+			case 'pickWord':
+				ctx.currentTeam = 'sun';
+				ctx.word = move.word;
+				emitFrames(stack, { t: 'beginTurn' });
+				break;
+			case 'ask':
+				game.state = 'mediumsAsk';
+				break;
+			case 'pickQuestions':
+				team.spiritQuestionPicks = move.questionIds;
+				team.questions = team.questions.filter(id => !move.questionIds.includes(id));
+				game.state = 'spiritAnswers';
+				break;
+			case 'eyeHint':
+				game.state = 'eyeHint';
+				break;
+			case 'pickHint': {
+				const clue = parseBoardEntryId(move.clueId)!;
+				revealClue(ctx.teams[clue.team].board[clue.index], boardEntryId(ctx.currentTeam, team.board.length));
+				game.state = 'mediumsTurn';
+				break;
+			}
+			case 'getClue': {
+				const clue = team.board.at(-1)!;
+				revealClue(clue);
+				if (isBoardEntryDone(ctx, clue)) emitFrames(stack, { t: 'nextTurn' });
+				break;
+			}
+			case 'silencio':
+				emitFrames(stack, { t: 'nextTurn' });
+				break;
+			case 'guess':
+				team.board.push({ type: 'guess', value: '' });
+				game.state = 'guessing';
+				break;
+			case 'guessLetter': {
+				const guess = team.board.at(-1)!;
+				guess.value += move.letter;
+				if (guess.value === ctx.word) game.state = 'win';
+				else if (!ctx.word.startsWith(guess.value)) emitFrames(stack, { t: 'nextTurn' });
+				break;
+			}
+		}
 	},
 });
+
+export function nextGameState(game: PhantomInkGameState, event: GameEvent): PhantomInkGameState {
+	const result = gameEngine.step({ game, stack: [] }, event);
+	return result.ok ? result.state.game : game;
+}
 
 export function createInitialContext({
 	playersByTeam = { sun: [0, 1, 2], moon: [3, 4, 5] },
 	spiritByTeam = {},
 	wordCardId,
-	seed,
+	seed = crypto.randomUUID(),
 }: {
 	playersByTeam?: Record<Team, Array<User['id']>>;
 	spiritByTeam?: Partial<Record<Team, User['id']>>;
-	wordCardId?: WordCard['id'];
+	wordCardId?: WordCard['id'] | null;
 	seed?: string;
 } = {}): GameContext {
 	return {
-		seed: seed ?? null,
+		seed,
 		currentTeam: 'sun',
-		wordCardId: wordCardId ?? (seed ? seededItem(words, `${seed}:word`).id : sample(words).id),
+		wordCardId: wordCardId === undefined ? pickOne(createRng(`${seed}:word`), words).id : wordCardId,
 		word: '',
 		discardedQuestionsDeck: [],
 		teams: {
-			sun: createTeamState(playersByTeam.sun, spiritByTeam.sun, seed ? `${seed}:sun` : undefined),
-			moon: createTeamState(playersByTeam.moon, spiritByTeam.moon, seed ? `${seed}:moon` : undefined),
+			sun: createTeamState(playersByTeam.sun, spiritByTeam.sun, `${seed}:sun`),
+			moon: createTeamState(playersByTeam.moon, spiritByTeam.moon, `${seed}:moon`),
 		},
 		voting: {},
 	};
 }
 
-export function createTeamState(
-	players: Array<User['id']>,
-	spirit?: User['id'],
-	seed?: string,
-	boardEntries: BoardEntry[] = [],
-): TeamState {
+function createTeamState(players: Array<User['id']>, spirit: User['id'] | undefined, seed: string): TeamState {
 	return {
-		spirit: spirit ?? (seed ? seededItem(players, `${seed}:spirit`) : sample(players)),
+		spirit: spirit ?? pickOne(createRng(seed), players),
 		players,
 		questions: [],
 		spiritQuestionPicks: [],
-		board: boardEntries,
+		board: [],
 	};
 }
 
@@ -385,32 +351,26 @@ export function wordCard(context: GameContext): WordCard {
 	return words.find(card => card.id === context.wordCardId)!;
 }
 
-export function drawQuestionHand(context: GameContext): GameContext {
+function drawQuestionHand(context: GameContext) {
 	const team = context.teams[context.currentTeam];
 	const needed = gameConfig.questionsInHand - team.questions.length;
-	if (needed <= 0) return context;
+	if (needed <= 0) return;
 
-	const handIds = new Set([...context.teams.sun.questions, ...context.teams.moon.questions]);
-	let discardedQuestionsDeck = context.discardedQuestionsDeck;
-	let available = questions.filter(
-		question => !handIds.has(question.id) && !discardedQuestionsDeck.includes(question.id),
+	// Reconstruct the same shuffled deck after a reload, including games saved before the engine migration.
+	const dealt = new Set([
+		...context.discardedQuestionsDeck,
+		...teams.flatMap(key => {
+			const { questions, spiritQuestionPicks } = context.teams[key];
+			return [...questions, ...spiritQuestionPicks];
+		}),
+	]);
+	const deck = StandardDeck.create(
+		createRng(`${context.seed}:questions`),
+		questions.map(q => q.id),
+		{ emptyPolicy: 'throw' },
 	);
-
-	if (available.length < needed) {
-		discardedQuestionsDeck = [];
-		available = questions.filter(question => !handIds.has(question.id));
-	}
-
-	const drawn = (
-		context.seed ? seededShuffle(available, `${context.seed}:questions:${drawKey(context)}`) : shuffle(available)
-	)
-		.slice(0, needed)
-		.map(question => question.id);
-
-	return produce(context, draft => {
-		draft.discardedQuestionsDeck = discardedQuestionsDeck;
-		draft.teams[draft.currentTeam].questions.push(...drawn);
-	});
+	deck.state.cards = deck.state.cards.filter(id => !dealt.has(id));
+	team.questions.push(...deck.drawMany(needed));
 }
 
 export function canSeeVote(state: GameState, voteId: VoteType): boolean {
@@ -429,76 +389,24 @@ export function canVote(state: GameState, ctx: GameContext, voteId: VoteType, id
 	return team.players.includes(id) && team.spirit !== id;
 }
 
-export function toggleVote<V extends VoteType>(
-	s: GameState,
-	context: GameContext,
-	v: V,
-	userId: User['id'],
-	option: VoteOption,
-): GameContext {
-	const voteConfig = votingConfig[v];
-	const choices: VoteOption[] = voteConfig.choices(context);
-	if (!canVote(s, context, v, userId) || !choices.includes(option)) return context;
-
-	return produce(context, draft => {
-		const votes = (draft.voting[v] ??= {}) as Partial<Record<User['id'], VoteOption[]>>;
-		const current = votes[userId] ?? [];
-		const voted = current.includes(option)
-			? current.filter(item => item !== option)
-			: [...current, option].slice(-voteConfig.count);
-		if (voted.length) {
-			votes[userId] = voted;
-		} else {
-			delete votes[userId];
-		}
-
-		if (!Object.keys(votes).length) {
-			delete draft.voting[v];
-		}
-	});
+function toggleVote(context: GameContext, action: VoteType, userId: User['id'], option: VoteOption) {
+	const votes = (context.voting[action] ??= {});
+	const current = votes[userId] ?? [];
+	const voted = current.includes(option)
+		? current.filter(item => item !== option)
+		: [...current, option].slice(-votingConfig[action].count);
+	if (voted.length) votes[userId] = voted;
+	else delete votes[userId];
+	if (!Object.keys(votes).length) delete context.voting[action];
 }
 
-export function revealClue(context: GameContext, clueId: string, hint?: string): GameContext {
-	const clue = parseBoardEntryId(clueId);
-	if (!clue) return context;
-
-	return produce(context, draft => {
-		const entry = draft.teams[clue.team].board[clue.index];
-		if (!entry || entry.type !== 'clue' || entry.fullValue === undefined) return;
-
-		const previousLength = entry.value.length;
-		if (entry.value.length < entry.fullValue.length) {
-			entry.value = entry.fullValue.slice(0, entry.value.length + 1);
-		} else if (entry.value === entry.fullValue) {
-			entry.value = clueDoneValue(entry);
-		}
-
-		if (hint) {
-			entry.hint = hint;
-			if (entry.value.length > previousLength) {
-				entry.hintIndexes = uniq([...(entry.hintIndexes ?? []), entry.value.length - 1]);
-			}
-		}
-	});
-}
-
-export function updateLastGuess(context: GameContext, letter: string): GameContext {
-	const nextLetter = sanitizeGuessLetter(letter);
-	if (!nextLetter) return context;
-
-	return produce(context, draft => {
-		const entry = draft.teams[draft.currentTeam].board.at(-1);
-		if (!entry || entry.type !== 'guess') return;
-
-		const value = `${entry.value}${nextLetter}`;
-		entry.value = value;
-	});
-}
-
-export function nextGuess(context: GameContext, letter: string): { value: string; valid: boolean } {
-	const entry = context.teams[context.currentTeam].board.at(-1);
-	const value = `${entry?.type === 'guess' ? entry.value : ''}${sanitizeGuessLetter(letter)}`;
-	return { value, valid: Boolean(value) && context.word.startsWith(value) };
+function revealClue(entry: BoardEntry, hint?: string) {
+	const index = entry.value.length;
+	entry.value = clueDoneValue(entry).slice(0, index + 1);
+	if (hint) {
+		entry.hint = hint;
+		(entry.hintIndexes ??= []).push(index);
+	}
 }
 
 export function getCurrentClue(context: GameContext): BoardEntry | null {
@@ -536,7 +444,7 @@ export function hasEyeHint(context: GameContext): boolean {
 	);
 }
 
-export function consensusEvent(state: GameState, context: GameContext, action: VoteType): GameEvent | null {
+export function consensusEvent(state: GameState, context: GameContext, action: VoteType): GameMove | null {
 	const options = consensusOptions(state, context, action);
 	return options.length === votingConfig[action].count ? votingConfig[action].event(context, options) : null;
 }
@@ -562,17 +470,7 @@ export function consensusOptions(s: GameState, context: GameContext, action: Vot
 	const selected = context.voting[action] ?? {};
 	if (eligible.some(userId => (selected[userId]?.length ?? 0) < voteConfig.count)) return [];
 
-	const counts = new Map<VoteOption, number>();
-	for (const userId of eligible) {
-		for (const option of selected[userId] ?? []) {
-			counts.set(option, (counts.get(option) ?? 0) + 1);
-		}
-	}
-
-	return votingConfig[action]
-		.choices(context)
-		.filter(option => counts.get(option) === eligible.length)
-		.slice(0, voteConfig.count);
+	return voteConfig.choices(context).filter(option => eligible.every(id => selected[id]!.includes(option)));
 }
 
 function eligiblePlayerIds(s: GameState, context: GameContext, action: VoteType): Array<User['id']> {
@@ -610,82 +508,4 @@ export function sanitizePhrase(value: string): string {
 		.replace(/[^A-Z ]/g, '')
 		.replace(/\s+/g, ' ')
 		.trim();
-}
-
-export function sanitizeGuessLetter(value: string): string {
-	return value
-		.toUpperCase()
-		.replace(/[^A-Z ]/g, '')
-		.slice(0, 1);
-}
-
-export function seededNumber(value: string): number {
-	let hash = 2166136261;
-	for (let index = 0; index < value.length; index += 1) {
-		hash ^= value.charCodeAt(index);
-		hash = Math.imul(hash, 16777619);
-	}
-	return hash >>> 0;
-}
-
-function seededItem<T>(items: readonly T[], seed: string): T {
-	return items[seededNumber(seed) % items.length]!;
-}
-
-export interface PhantomInkGameState {
-	state: GameState;
-	context: GameContext;
-}
-
-export type PhantomInkGameAction = GameEvent;
-
-export function createInitialGameState(input: Parameters<typeof createInitialContext>[0] = {}): PhantomInkGameState {
-	return {
-		state: 'setupWord',
-		context: createInitialContext(input),
-	};
-}
-
-export function applyPhantomInkGameAction(state: PhantomInkGameState, action: PhantomInkGameAction): boolean {
-	if (action.type === 'start' || action.type === 'debugSetState' || action.type === 'debugSetTeam') return false;
-
-	const before = JSON.stringify(state);
-	const actor = createActor(gameMachine, { snapshot: persistedSnapshot(state) });
-	actor.start();
-	actor.send(action);
-
-	const snapshot = actor.getSnapshot();
-	state.state = snapshot.value as GameState;
-	state.context = structuredClone(snapshot.context);
-	actor.stop();
-
-	return before !== JSON.stringify(state);
-}
-
-function drawKey(context: GameContext): string {
-	return [
-		context.currentTeam,
-		context.teams[context.currentTeam].board.length,
-		context.teams[context.currentTeam].questions.join(','),
-		context.discardedQuestionsDeck.join(','),
-	].join(':');
-}
-
-function seededShuffle<T>(items: readonly T[], seed: string): T[] {
-	return items
-		.map((item, index) => ({ item, order: seededNumber(`${seed}:${index}`) }))
-		.sort((a, b) => a.order - b.order)
-		.map(entry => entry.item);
-}
-
-function persistedSnapshot(state: PhantomInkGameState) {
-	return {
-		status: 'active' as const,
-		output: undefined,
-		error: undefined,
-		value: state.state,
-		historyValue: {},
-		context: structuredClone(state.context),
-		children: {},
-	};
 }

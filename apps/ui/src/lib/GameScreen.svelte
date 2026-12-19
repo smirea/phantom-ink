@@ -4,7 +4,14 @@
 	import GameRunes from '$lib/GameRunes.svelte';
 	import InkButton from '$lib/InkButton.svelte';
 	import { playerColorPreset } from '$lib/playerPresentation';
-	import { Check, Eye, Info, Maximize2, Minimize2, Moon, Sun, X } from '@lucide/svelte';
+	import Check from '@lucide/svelte/icons/check';
+	import Eye from '@lucide/svelte/icons/eye';
+	import Info from '@lucide/svelte/icons/info';
+	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import Minimize2 from '@lucide/svelte/icons/minimize-2';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Sun from '@lucide/svelte/icons/sun';
+	import X from '@lucide/svelte/icons/x';
 	import { board, questions, type QuestionCard } from '@repo/shared/data';
 	import {
 		boardEntryId,
@@ -16,6 +23,7 @@
 		isBoardEntryDone,
 		optionVoteState as createOptionVoteState,
 		playerTeam,
+		sanitizePhrase,
 		teams,
 		voteLabel,
 		votingConfig,
@@ -31,7 +39,7 @@
 	} from '@repo/shared/game';
 	import type { User } from '@repo/shared/onlineGame';
 	import type { Team } from '@repo/shared/types';
-	import { range } from 'es-toolkit';
+	import { intersection, range } from 'es-toolkit';
 	import { crossfade, fade, fly, slide } from 'svelte/transition';
 
 	type Props = {
@@ -127,7 +135,7 @@
 	}
 
 	function answerClue(questionId: QuestionCard['id']) {
-		const clue = clueDrafts[questionId]?.trim();
+		const clue = sanitizePhrase(clueDrafts[questionId] ?? '');
 		if (!clue) return;
 
 		send({ type: 'answer', questionId, clue });
@@ -230,10 +238,20 @@
 		return team.players.filter(userId => userId !== team.spirit);
 	}
 
+	let customWord = $state('');
+	const proposedWord = $derived(sanitizePhrase(customWord));
+
+	function voteWord(option: VoteOption) {
+		send({ type: 'vote', action: 'pickWord', option, userId: viewerId });
+		customWord = '';
+	}
+
 	let clueDrafts = $state<Record<string, string>>({});
 	let answerQuestionId = $state<QuestionCard['id'] | null>(null);
 	let expandedBoardRows = $state<number[]>([]);
 
+	// Finished boards keep their original teams even as players leave the room.
+	const presentIds = $derived(players.map(player => player.id));
 	const currentTeam = $derived(game.teams[game.currentTeam]);
 	const hasQuestionFooterContent = $derived(
 		canVote(currentState, game, 'pickQuestions', viewerId) ||
@@ -311,7 +329,7 @@
 	{:else if currentState === 'mediumsTurn'}
 		<span>mediums deliberate next step</span>
 	{:else if currentState === 'mediumsAsk'}
-		<span>mediums interogate</span>
+		<span>mediums interrogate</span>
 	{:else if currentState === 'spiritAnswers'}
 		{@render StatusAvatar(currentTeam.spirit, true)}
 		<span>pontificates answer</span>
@@ -405,14 +423,17 @@
 	{@const tallies = currentTeam.questions
 		.map((qId, questionIndex) => ({
 			q: questions.find(x => x.id === qId)!,
+			questionIndex,
 			voteState: optionVoteState(currentState, game, 'pickQuestions', questionIndex),
 		}))
 		.filter(tally => tally.voteState.voted.length)}
 	{#if tallies.length}
 		<div class="question-vote-tally">
-			{#each tallies as { q, voteState } (q.id)}
+			{#each tallies as { q, voteState, questionIndex } (q.id)}
 				<div class="question-vote-row">
-					<span class="question-vote-label">{q.title}:</span>
+					<span class="question-vote-label"
+						>{canVote(currentState, game, 'pickQuestions', viewerId) ? q.title : `Card ${questionIndex + 1}`}:</span
+					>
 					<span class="question-vote-avatars">
 						{#each voteState.voted as userId (userId)}
 							<span class="question-voter" transition:fly={{ y: 8, duration: 200 }}>
@@ -462,7 +483,7 @@
 					{/if}
 				</div>
 				<div class="team-player-list">
-					{#each game.teams[team].players as userId (userId)}
+					{#each intersection(game.teams[team].players, presentIds) as userId (userId)}
 						{@render TeamPlayer(team, userId)}
 					{/each}
 				</div>
@@ -728,18 +749,32 @@
 		{@const canPickWord = canVote(currentState, game, 'pickWord', viewerId)}
 		<div class="pick-word-stage">
 			<div class="pick-word" data-can-vote={canPickWord}>
-				{#each wordCard(game).words as word, wordIndex}
-					{@const voteState = optionVoteState(currentState, game, 'pickWord', wordIndex)}
+				{#if game.wordCardId === null && canPickWord}
+					<form
+						class="custom-word"
+						onsubmit={event => {
+							event.preventDefault();
+							if (proposedWord) voteWord(proposedWord);
+						}}
+					>
+						<input placeholder="Suggest a secret word" autocomplete="off" spellcheck="false" bind:value={customWord} />
+						<InkButton type="submit" primary disabled={!proposedWord}>Propose</InkButton>
+					</form>
+				{:else if game.wordCardId === null && !game.voting.pickWord}
+					<GameRunes hash="custom" size="word-option" />
+				{/if}
+				{#each votingConfig.pickWord.choices(game) as option, wordIndex (option)}
+					{@const voteState = optionVoteState(currentState, game, 'pickWord', option)}
 					<button
 						class="word-option"
 						data-voted={voteState.voted.includes(viewerId)}
 						disabled={!canPickWord}
-						onclick={() => send({ type: 'vote', action: 'pickWord', option: wordIndex, userId: viewerId })}
+						onclick={() => voteWord(option)}
 						type="button"
 					>
 						<span class="word-option-label">
 							{#if canPickWord}
-								<span class="word-text">{word}</span>
+								<span class="word-text">{typeof option === 'number' ? wordCard(game).words[option] : option}</span>
 							{:else}
 								<GameRunes hash={`${game.wordCardId}:${wordIndex}`} size="word-option" />
 							{/if}
@@ -864,14 +899,14 @@
 											}
 										}}
 										placeholder={canAnswer ? (selectedQuestion?.question ?? '') : 'Clue'}
-										value={selectedQuestionId ? (clueDrafts[selectedQuestionId] ?? '') : ''}
+										value={canAnswer && selectedQuestionId ? (clueDrafts[selectedQuestionId] ?? '') : ''}
 									/>
 								</span>
 								<InkButton
 									size="md"
 									primary
 									type="submit"
-									disabled={!canAnswer || !selectedQuestionId || !clueDrafts[selectedQuestionId]?.trim()}
+									disabled={!canAnswer || !selectedQuestionId || !sanitizePhrase(clueDrafts[selectedQuestionId] ?? '')}
 								>
 									Seal
 								</InkButton>
@@ -2144,7 +2179,14 @@
 		overflow: visible;
 	}
 
+	.custom-word {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	.custom-word input,
 	.answer-input-row input {
+		min-width: 0;
 		width: 100%;
 		min-width: 0;
 		height: 2.85rem;
@@ -2172,6 +2214,7 @@
 		white-space: nowrap;
 	}
 
+	.custom-word input::placeholder,
 	.answer-input-row input::placeholder {
 		text-transform: none;
 	}

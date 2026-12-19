@@ -1,28 +1,28 @@
 <script lang="ts">
 	import GameScreen from '$lib/GameScreen.svelte';
-	import { gameMachine, gameStates, type GameState, type VoteType } from '@repo/shared/game';
+	import {
+		createInitialGameState,
+		gameEngine,
+		gameStates,
+		type GameEvent,
+		type GameState,
+		type VoteType,
+	} from '@repo/shared/game';
 	import type { User } from '@repo/shared/onlineGame';
 	import type { Team } from '@repo/shared/types';
-	import { range } from 'es-toolkit';
-	import { onDestroy } from 'svelte';
-	import { createActor } from 'xstate';
 
-	const actor = createActor(gameMachine);
-	let snapshot = $state(actor.getSnapshot());
-	const subscription = actor.subscribe(next => {
-		snapshot = next;
-	});
-	actor.start();
+	const session = gameEngine.createSession({ game: createInitialGameState(), stack: [] });
+	let snapshot = $state.raw(session.state.game);
 
-	onDestroy(() => {
-		subscription.unsubscribe();
-		actor.stop();
-	});
+	function send(event: GameEvent) {
+		if (event.type === 'start') session.replaceState({ game: createInitialGameState(), stack: [] });
+		else session.dispatch(event);
+		snapshot = session.state.game;
+	}
 
 	const game = $derived(snapshot.context);
-	const currentState = $derived(snapshot.value as GameState);
+	const currentState = $derived(snapshot.state);
 	const currentTeamName = $derived(game.currentTeam);
-	const currentTeam = $derived(game.teams[game.currentTeam]);
 	const debugActionState = $derived(actionStateFor(currentState));
 	let debugUser = $state<User['id']>(0);
 
@@ -53,42 +53,6 @@
 				return 'guessLetter';
 		}
 	}
-
-	const debug = {
-		state: (state: GameState, team: Team = game.currentTeam) =>
-			actor.send({
-				type: 'debugSetState',
-				state,
-				team,
-			}),
-		clues: (n: number) => {
-			debug.state('mediumsGetClues');
-			range(n).forEach(() => actor.send({ type: 'getClue' }));
-		},
-		pickQuestions: (q1: number, q2: number) =>
-			actor.send({
-				type: 'pickQuestions',
-				questionIds: [currentTeam.questions[q1], currentTeam.questions[q2]],
-			}),
-		spiritAnswer: (clue: string, questionId = currentTeam.spiritQuestionPicks[0]) =>
-			actor.send({
-				type: 'answer',
-				clue,
-				questionId,
-			}),
-	};
-
-	debug.state('setupWord');
-	actor.send({
-		type: 'pickWord',
-		word: 'potato',
-	});
-	debug.state('mediumsTurn');
-	debug.state('mediumsAsk');
-	debug.pickQuestions(2, 3);
-	// debug.spiritAnswer('brown');
-	// debug.clues(3);
-	// debug.state('guessing');
 </script>
 
 <div
@@ -102,7 +66,7 @@
 			<select
 				value={currentState}
 				onchange={event =>
-					actor.send({
+					send({
 						type: 'debugSetState',
 						state: event.currentTarget.value as GameState,
 						team: currentTeamName,
@@ -117,7 +81,7 @@
 				{#each ['sun', 'moon'] as team}
 					<button
 						class:active-toggle={team === currentTeamName}
-						onclick={() => actor.send({ type: 'debugSetTeam', state: currentState, team: team as Team })}
+						onclick={() => send({ type: 'debugSetTeam', state: currentState, team: team as Team })}
 						type="button"
 					>
 						{team}
@@ -126,7 +90,7 @@
 			</div>
 		</div>
 
-		<button onclick={() => actor.send({ type: 'start' })} type="button">
+		<button onclick={() => send({ type: 'start' })} type="button">
 			{currentState === 'start' ? 'Start' : 'Reset'}
 		</button>
 	</header>
@@ -136,7 +100,7 @@
 		state={currentState}
 		players={playerData}
 		viewerId={debugUser}
-		send={actor.send}
+		{send}
 		onSelectViewer={userId => (debugUser = userId)}
 		showDebugPlayerPicker
 		showStartPanel

@@ -1,3 +1,4 @@
+import type { VoteOption, VoteType } from './game';
 import { describe, expect, test } from 'bun:test';
 import {
 	applyOnlineRoomAction,
@@ -8,7 +9,66 @@ import {
 	type OnlineRoomState,
 } from './onlineGame';
 
+function vote(state: OnlineRoomState, userId: number, action: VoteType, option: VoteOption) {
+	return applyOnlineRoomAction(state, {
+		type: 'game-action',
+		actorId: playerIdForUser(userId),
+		action: { type: 'vote', userId, action, option },
+	});
+}
+
 describe('online room', () => {
+	test('a fresh game has its own deal even when the same players join in the same order', () => {
+		const deal = (gameId: string) => {
+			const state = createPlayingRoom(gameId);
+			const { sun, moon } = state.gameState!.context.teams;
+			for (const team of [sun, moon]) vote(state, team.spirit, 'pickWord', 0);
+			return state.gameState!.context.teams.sun.questions;
+		};
+		expect(deal('KQXM:first')).toEqual(deal('KQXM:first'));
+		expect(deal('KQXM:first')).not.toEqual(deal('KQXM:second'));
+	});
+
+	test('a spirit must answer an offered question with a nonempty clue', () => {
+		const state = createPlayingRoom();
+		const { sun, moon } = state.gameState!.context.teams;
+		for (const team of [sun, moon]) vote(state, team.spirit, 'pickWord', 0);
+		const medium = sun.players.find(id => id !== sun.spirit)!;
+		vote(state, medium, 'mediumAction', 'ask');
+		vote(state, medium, 'pickQuestions', 0);
+		vote(state, medium, 'pickQuestions', 1);
+		const { questions, spiritQuestionPicks } = state.gameState!.context.teams.sun;
+		const answer = (questionId: (typeof questions)[number], clue: string) =>
+			applyOnlineRoomAction(state, {
+				type: 'game-action',
+				actorId: playerIdForUser(sun.spirit),
+				action: { type: 'answer', questionId, clue },
+			});
+		expect(answer(questions[0], 'brown')).toBe(false);
+		expect(answer(spiritQuestionPicks[0], '123!')).toBe(false);
+		expect(answer(spiritQuestionPicks[1], 'brown')).toBe(true);
+		expect(state.gameState!.context.teams.sun.board[0]).toMatchObject({
+			questionId: spiritQuestionPicks[1],
+			discardedQuestionId: spiritQuestionPicks[0],
+			fullValue: 'BROWN',
+			value: '',
+		});
+	});
+
+	test('only custom games accept a word proposed and agreed on by both spirits', () => {
+		const standard = createPlayingRoom();
+		expect(vote(standard, currentSpiritUserId(standard), 'pickWord', 'BLUE MOON')).toBe(false);
+		const state = createPlayingRoom('KQXM:custom', true);
+		const { sun, moon } = state.gameState!.context.teams;
+		expect(vote(state, sun.spirit, 'pickWord', 0)).toBe(false);
+		expect(vote(state, sun.spirit, 'pickWord', 'BLUE MOON')).toBe(true);
+		expect(vote(state, moon.spirit, 'pickWord', 'STAR')).toBe(true);
+		expect(state.gameState!.state).toBe('setupWord');
+		expect(vote(state, moon.spirit, 'pickWord', 'BLUE MOON')).toBe(true);
+		expect(state.gameState!.context.word).toBe('BLUE MOON');
+		expect(state.gameState!.state).toBe('mediumsTurn');
+	});
+
 	test('spectators cannot vote in the lobby and are left out of the game it starts', () => {
 		const state = createInitialOnlineRoomState();
 
@@ -212,7 +272,7 @@ describe('online room', () => {
 	});
 });
 
-function createPlayingRoom(): OnlineRoomState {
+function createPlayingRoom(gameId = 'KQXM:game-1', custom = false): OnlineRoomState {
 	const state = createInitialOnlineRoomState();
 
 	for (const userId of [1, 2, 3, 4]) {
@@ -224,6 +284,12 @@ function createPlayingRoom(): OnlineRoomState {
 		});
 	}
 
+	if (custom) {
+		for (const { id } of state.members.slice(0, 3)) {
+			applyOnlineRoomAction(state, { type: 'vote', actorId: id, vote: { type: 'word-mode', mode: 'custom' } });
+		}
+	}
+
 	for (const member of state.members) {
 		applyOnlineRoomAction(
 			state,
@@ -232,7 +298,7 @@ function createPlayingRoom(): OnlineRoomState {
 				actorId: member.id,
 				vote: { type: 'ready' },
 			},
-			{ createGameId: () => 'KQXM:game-1' },
+			{ createGameId: () => gameId },
 		);
 	}
 
