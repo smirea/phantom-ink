@@ -821,7 +821,7 @@
 				<div
 					class="action-footer-body"
 					class:keyboard-dock={actionFooterKind === 'keyboard'}
-					transition:fly={{ y: 22, duration: 180 }}
+					in:fly={{ y: 22, duration: 180 }}
 				>
 					{#if canSeeVote(currentState, 'mediumAction')}
 						<div class="action-buttons">

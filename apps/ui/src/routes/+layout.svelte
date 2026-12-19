@@ -73,7 +73,6 @@
 	let settingsMenuState = $state<'closed' | 'open' | 'closing'>('closed');
 	let settingsCloseTimer: ReturnType<typeof setTimeout> | undefined;
 	let manualViewTransition = false;
-	let profileCheckId = 0;
 	let lastSavedUserKey = appContext.user.unsaved ? '' : userSaveKey(appContext.user);
 	let userSaveSequence = 0;
 	const debouncedSaveUser = debounce(() => {
@@ -105,6 +104,9 @@
 
 		const fromPath = navigation.from?.url.pathname;
 		const toPath = navigation.to?.url.pathname;
+
+		// Joining a room from an invite should not wait for an animation frame in a background tab.
+		if ((isRoomPath(fromPath) && toPath === '/setup') || (fromPath === '/setup' && isRoomPath(toPath))) return;
 
 		beginViewTransition(fromPath, toPath);
 		return new Promise<void>(resolve => {
@@ -172,10 +174,6 @@
 		};
 	});
 
-	$effect(() => {
-		void checkProfileForPath(page.url);
-	});
-
 	// A soul with a profile is about for as long as it is past the front page, under the profile it has now.
 	$effect(() => {
 		const { id, name, color, icon } = appContext.user;
@@ -218,28 +216,6 @@
 		}
 
 		debouncedSaveUser();
-	}
-
-	async function checkProfileForPath(url: URL) {
-		if (!browser) return;
-
-		const path = url.pathname;
-		const checkId = ++profileCheckId;
-		if (isPublicPath(path)) return;
-
-		try {
-			if (checkId !== profileCheckId) return;
-			if (appContext.user.unsaved) {
-				const setupUrl = setupUrlForReturn(url);
-				await goto(`${setupUrl.pathname}${setupUrl.search}${setupUrl.hash}`, { noScroll: true });
-				return;
-			}
-		} catch {
-			if (checkId === profileCheckId) {
-				const setupUrl = setupUrlForReturn(url);
-				await goto(`${setupUrl.pathname}${setupUrl.search}${setupUrl.hash}`, { noScroll: true });
-			}
-		}
 	}
 
 	function toggleTheme() {
