@@ -719,7 +719,7 @@
 			<GameCard
 				variant="result"
 				result={currentState}
-				title={currentState === 'win' ? 'Won' : 'Lost'}
+				title={currentState === 'win' ? `${game.currentTeam} wins` : 'Both teams lost'}
 				bodyText={game.word}
 				bodyFancy
 				footerVisible={showStartPanel || Boolean(onVoteNewGame)}
@@ -737,7 +737,7 @@
 							voteLabel="New game"
 							voting={newGameVoting}
 						>
-							New game
+							{newGameVoting?.voted.includes(viewerId) ? 'Undo vote' : 'New game'}
 						</InkButton>
 					{/if}
 				{/snippet}

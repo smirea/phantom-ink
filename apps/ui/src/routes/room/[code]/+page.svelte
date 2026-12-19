@@ -71,7 +71,7 @@
 	const activeGameState = $derived(optimisticGameState ?? room?.gameState ?? null);
 	const tvMode = $derived(self?.role === 'spectator');
 	const canUseLobbyControls = $derived(Boolean(canUseTeamControls && self?.role !== 'spectator'));
-	const readyButtonLabel = $derived(room?.startProblem ?? 'Ready?');
+	const readyButtonLabel = $derived(room?.startProblem ?? (selfIsReady ? 'Undo ready' : 'Ready?'));
 
 	$effect(() => {
 		type DebugWindow = Window & {
