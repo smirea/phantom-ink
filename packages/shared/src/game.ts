@@ -68,8 +68,7 @@ export type GameEvent =
 	| { type: 'start' }
 	| { type: 'answer'; questionId: QuestionCard['id']; clue: string }
 	| { type: 'vote'; action: VoteType; option: VoteOption; userId: User['id'] }
-	| { type: 'debugSetState'; state: GameState; team: Team }
-	| { type: 'debugSetTeam'; state: GameState; team: Team };
+	| { type: 'debugSetState'; state: GameState; team: Team };
 
 export type VoteType = 'pickWord' | 'mediumAction' | 'pickQuestions' | 'clue' | 'guessLetter' | 'pickHint';
 
@@ -191,7 +190,6 @@ function checkCommand({ game: { state, context } }: EngineState, event: GameEven
 			if (state !== 'spiritAnswers' || !team.spiritQuestionPicks.includes(event.questionId)) return 'Invalid question';
 			return sanitizePhrase(event.clue) ? null : 'Empty clue';
 		case 'debugSetState':
-		case 'debugSetTeam':
 			return null;
 		default:
 			return 'A move requires consensus';
@@ -228,7 +226,6 @@ export const gameEngine = createStackEngine<EngineState, Frame, GameEvent>({
 				game.state = 'mediumsGetClues';
 				break;
 			case 'debugSetState':
-			case 'debugSetTeam':
 				ctx.voting = {};
 				ctx.currentTeam = event.team;
 				game.state = event.state;

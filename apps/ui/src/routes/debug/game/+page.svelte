@@ -81,7 +81,7 @@
 				{#each ['sun', 'moon'] as team}
 					<button
 						class:active-toggle={team === currentTeamName}
-						onclick={() => send({ type: 'debugSetTeam', state: currentState, team: team as Team })}
+						onclick={() => send({ type: 'debugSetState', state: currentState, team: team as Team })}
 						type="button"
 					>
 						{team}

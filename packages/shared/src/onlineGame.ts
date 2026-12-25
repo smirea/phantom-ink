@@ -578,11 +578,12 @@ function finalizeVotes(state: OnlineRoomState, env?: OnlineRoomEnv): void {
 		return;
 	}
 
-	const wordMode = winningChoice(state, 'word-mode');
+	const wordMode = (['standard', 'custom'] as const).find(
+		mode => buildVoteSummary(state, `word-mode:${mode}`, mode).consensus,
+	);
 	if (wordMode) {
-		const nextWordMode = sanitizeWordMode(wordMode.split(':')[1]);
-		const changed = state.wordMode !== nextWordMode;
-		state.wordMode = nextWordMode;
+		const changed = state.wordMode !== wordMode;
+		state.wordMode = wordMode;
 		state.votes = clearVoteNamespace(state.votes, 'word-mode');
 		if (changed) clearReady(state);
 	}
@@ -679,20 +680,6 @@ function buildVoteSummary(state: OnlineRoomState, action: RoomVoteActionName, la
 		eligiblePlayerIds,
 		consensus: requiredVotes > 0 && uniqueVoterIds.length >= requiredVotes,
 	};
-}
-
-function winningChoice(state: OnlineRoomState, ns: Extract<RoomVoteNamespace, 'word-mode'>): RoomVoteActionName | null {
-	const behavior = getVoteBehavior(state, 'word-mode:standard');
-	const eligiblePlayerIds = behavior?.voterIds ?? [];
-	const requiredVotes = behavior?.requiredVotes ?? 0;
-	if (!eligiblePlayerIds.length || requiredVotes === 0) return null;
-
-	for (const action of [`${ns}:standard`, `${ns}:custom`] as RoomVoteActionName[]) {
-		const votes = state.votes.filter(vote => vote.action === action && eligiblePlayerIds.includes(vote.playerId));
-		if (uniq(votes.map(vote => vote.playerId)).length >= requiredVotes) return action;
-	}
-
-	return null;
 }
 
 function simpleMajority(total: number): number {
