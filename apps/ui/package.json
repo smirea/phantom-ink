@@ -11,9 +11,9 @@
 	"dependencies": {
 		"@lucide/svelte": "^1.20.0",
 		"@orpc/client": "^1.14.6",
-		"@stefan.inc/boardgame-engine": "^0.6.4",
-		"@stefan.inc/game-networking": "^0.6.0",
-		"@stefan.inc/local-storage": "^0.1.0",
+		"@stefan.inc/boardgame-engine": "^0.6.5",
+		"@stefan.inc/game-networking": "^0.6.1",
+		"@stefan.inc/local-storage": "^0.1.1",
 		"@sveltejs/adapter-static": "^3.0.9",
 		"@sveltejs/kit": "^2.48.4",
 		"es-toolkit": "^1.47.1",

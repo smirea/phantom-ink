@@ -19,7 +19,7 @@
       "dependencies": {
         "@orpc/server": "^1.14.6",
         "@repo/shared": "workspace:*",
-        "@stefan.inc/game-networking": "^0.6.0",
+        "@stefan.inc/game-networking": "^0.6.1",
         "drizzle-orm": "^0.45.2",
       },
       "devDependencies": {
@@ -32,9 +32,9 @@
       "dependencies": {
         "@lucide/svelte": "^1.20.0",
         "@orpc/client": "^1.14.6",
-        "@stefan.inc/boardgame-engine": "^0.6.4",
-        "@stefan.inc/game-networking": "^0.6.0",
-        "@stefan.inc/local-storage": "^0.1.0",
+        "@stefan.inc/boardgame-engine": "^0.6.5",
+        "@stefan.inc/game-networking": "^0.6.1",
+        "@stefan.inc/local-storage": "^0.1.1",
         "@sveltejs/adapter-static": "^3.0.9",
         "@sveltejs/kit": "^2.48.4",
         "es-toolkit": "^1.47.1",
@@ -52,7 +52,7 @@
       "name": "@repo/shared",
       "dependencies": {
         "@orpc/contract": "^1.14.6",
-        "@stefan.inc/boardgame-engine": "^0.6.4",
+        "@stefan.inc/boardgame-engine": "^0.6.5",
         "drizzle-orm": "^0.45.2",
         "es-toolkit": "^1.47.1",
         "zod": "^4.4.3",
@@ -368,11 +368,11 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@stefan.inc/boardgame-engine": ["@stefan.inc/boardgame-engine@0.6.4", "", { "dependencies": { "immer": "^11.2.10" }, "peerDependencies": { "@stefan.inc/feedback-engine": ">=1.12.0", "@stefan.inc/game-networking": ">=0.5.0", "@threlte/core": ">=8.0.0", "@threlte/extras": ">=9.0.0", "svelte": ">=5.29.0", "three": ">=0.170.0" }, "optionalPeers": ["@stefan.inc/feedback-engine", "@stefan.inc/game-networking", "@threlte/core", "@threlte/extras", "svelte", "three"] }, "sha512-dYOv/aeJb7EKA7eqEZufkgzd1LFSdIuUbobXCBDfeS071m7lBx/5DVlwa96E0uAoErEOMe9uXfqo/1kcKd+e2A=="],
+    "@stefan.inc/boardgame-engine": ["@stefan.inc/boardgame-engine@0.6.5", "", { "dependencies": { "immer": "^11.2.10" }, "peerDependencies": { "@stefan.inc/feedback-engine": ">=1.12.0", "@stefan.inc/game-networking": ">=0.5.0", "@threlte/core": ">=8.0.0", "@threlte/extras": ">=9.0.0", "svelte": ">=5.29.0", "three": ">=0.170.0" }, "optionalPeers": ["@stefan.inc/feedback-engine", "@stefan.inc/game-networking", "@threlte/core", "@threlte/extras", "svelte", "three"] }, "sha512-tJr8DR+Wf5yhkR6lJVMYdKsctivsUw/ISMoYNkGdq/6krOyTevew/68hx68QzVdFSlas8Z5t4HU1vAaFO8ghZg=="],
 
-    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.6.0", "", {}, "sha512-qL7zLkO8JaQI1QkHspdBNNgObgX/bkfGRCqPY0w3GugIAklODrHToWch5OPS4WWHQD2wELXbbWEXxwnNATCB1A=="],
+    "@stefan.inc/game-networking": ["@stefan.inc/game-networking@0.6.1", "", {}, "sha512-RkpslQCjGsUvkzrGfjydErglS7cOme3aLtJ1+dJ9hKJPkjRAUFVxad00GRT5v5k7cnOpAsBtnz79mhZE6HqTGg=="],
 
-    "@stefan.inc/local-storage": ["@stefan.inc/local-storage@0.1.0", "", { "peerDependencies": { "react": ">=18.0.0", "svelte": ">=5.7.0" }, "optionalPeers": ["react", "svelte"] }, "sha512-NZbj6torJ+PwbDYjLJY+LmeYadYGu53LFvBgPhmfmvNgdLxNcRDb3rMOhjit97dBdihvC4nVc6K9SoFm23ilaA=="],
+    "@stefan.inc/local-storage": ["@stefan.inc/local-storage@0.1.1", "", { "peerDependencies": { "react": ">=18.0.0", "svelte": ">=5.7.0" }, "optionalPeers": ["react", "svelte"] }, "sha512-GKq+lJ2Fv9Aizu5D1KphBismCNPUPIUdRj9u5o5yR7UlSQs824peCAnJkr/YpXJEcflwTKrhZUctCM1kdGaP0w=="],
 
     "@sveltejs/acorn-typescript": ["@sveltejs/acorn-typescript@1.0.10", "", { "peerDependencies": { "acorn": "^8.9.0" } }, "sha512-4WfKk68eTih+MiJD4fSbxN7E8kVBmTMPWHUPYjvl2N0rMs53YLTT8/YjKU5Dtnz5LqDjl7LEw4U7lXR2W3J5WA=="],
 
