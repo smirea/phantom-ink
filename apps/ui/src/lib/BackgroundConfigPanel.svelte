@@ -20,7 +20,6 @@
 		max: number;
 		step: number;
 		format?: (value: number) => string;
-		apply?: (value: number) => void;
 	};
 
 	let { state: backgroundState }: { state: BackgroundState } = $props();
@@ -42,7 +41,6 @@
 			max: 120,
 			step: 1,
 			format: value => `${Math.round(value)}px`,
-			apply: value => backgroundState.triggerSpacingChange(value),
 		},
 		{
 			key: 'targetSpeed',
@@ -110,7 +108,6 @@
 			);
 		}
 		backgroundState.notifyConfigChanged(control.key);
-		control.apply?.(value);
 	}
 
 	function updateBoolean(key: BooleanKey, event: Event): void {

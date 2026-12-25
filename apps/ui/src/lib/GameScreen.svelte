@@ -141,14 +141,10 @@
 		send({ type: 'answer', questionId, clue });
 	}
 
-	function currentClueQuestion(context: GameContext): QuestionCard | null {
+	function currentClueQuestion(context: GameContext, activeTeam: boolean): QuestionCard | null {
 		const clue = getCurrentClue(context);
-		return clue?.questionId ? questions.find(question => question.id === clue.questionId)! : null;
-	}
-
-	function currentDiscardedClueQuestion(context: GameContext): QuestionCard | null {
-		const clue = getCurrentClue(context);
-		return clue?.discardedQuestionId ? questions.find(question => question.id === clue.discardedQuestionId)! : null;
+		const questionId = activeTeam ? clue?.questionId : clue?.discardedQuestionId;
+		return questionId ? questions.find(question => question.id === questionId)! : null;
 	}
 
 	function questionLine(question: QuestionCard): string {
@@ -172,10 +168,6 @@
 
 	function boardText(value: string): string {
 		return value.replaceAll(' ', '_');
-	}
-
-	function boardGlyph(value: string): string {
-		return value === ' ' ? '_' : value;
 	}
 
 	function isCurrentGuessCell(context: GameContext, team: Team, turn: number): boolean {
@@ -367,7 +359,7 @@
 {#snippet ClueQuestionBand()}
 	{#if !tvMode && currentState === 'mediumsGetClues'}
 		{@const activeTeam = playerTeam(game, viewerId) === game.currentTeam}
-		{@const q = activeTeam ? currentClueQuestion(game) : currentDiscardedClueQuestion(game)}
+		{@const q = currentClueQuestion(game, activeTeam)}
 		{#if q}
 			<div class="clue-question-band known-question" data-kind={activeTeam ? 'used' : 'discarded'}>
 				<span class="known-question-icon">
@@ -394,8 +386,6 @@
 		bodyText={q.question}
 		redacted={!canPickQuestions}
 		redactionKey={q.id}
-		titleRune={{ words: 1, min: 4, max: 16 }}
-		bodyRune={{ words: 5, min: 3, max: 9 }}
 		{compact}
 		fillHeight={!compact}
 		titleAddonVisible={Boolean(voteState.voted.length)}
@@ -520,7 +510,7 @@
 						data-hinted={hinted ? 'true' : undefined}
 						transition:fly={{ y: hinted ? 18 : 12, duration: hinted ? 280 : 220 }}
 					>
-						{boardGlyph(letter)}
+						{boardText(letter)}
 					</span>
 				{/each}
 			{:else}
@@ -687,7 +677,6 @@
 								bodyText={q.question}
 								redacted={!canAnswer}
 								redactionKey={`${q.id}:answer`}
-								titleRune={{ words: 1, min: 4, max: 16 }}
 								bodyRune={{ words: 5, min: 4, max: 10 }}
 								titleRuneSize="answer-title"
 								bodyRuneSize="answer-body"
@@ -796,7 +785,7 @@
 			{#if !tvMode && canSeeVote(currentState, 'clue')}
 				{@const clue = getCurrentClue(game)}
 				{@const activeTeam = playerTeam(game, viewerId) === game.currentTeam}
-				{@const q = activeTeam ? currentClueQuestion(game) : currentDiscardedClueQuestion(game)}
+				{@const q = currentClueQuestion(game, activeTeam)}
 				<div class="clue-stage">
 					{#if clue && q}
 						{#if activeTeam}
@@ -1239,24 +1228,21 @@
 	}
 
 	.row-question-toggle {
+		position: relative;
 		justify-content: center;
 		width: 2rem;
 		min-width: 2rem;
 		min-height: 2rem;
 		padding: 0;
+		border: 0;
+		background: transparent;
+		color: var(--app-muted);
+		cursor: pointer;
 	}
 
 	.row-question-gutter {
 		width: 2rem;
 		min-width: 2rem;
-	}
-
-	.row-question-toggle {
-		position: relative;
-		border: 0;
-		background: transparent;
-		color: var(--app-muted);
-		cursor: pointer;
 	}
 
 	.row-question-toggle:disabled {
@@ -2160,6 +2146,9 @@
 	.clue-stage {
 		display: grid;
 		gap: 0.85rem;
+		width: min(100%, 30rem);
+		margin: 0 auto;
+		padding: 0 1rem 0.75rem;
 	}
 
 	.answer-input-row {
@@ -2188,7 +2177,6 @@
 	.answer-input-row input {
 		min-width: 0;
 		width: 100%;
-		min-width: 0;
 		height: 2.85rem;
 		border: 1px solid color-mix(in oklab, var(--app-border) 74%, transparent);
 		border-radius: 0.45rem;
@@ -2226,12 +2214,6 @@
 
 	.answer-input-row input:disabled {
 		opacity: 0.55;
-	}
-
-	.clue-stage {
-		width: min(100%, 30rem);
-		margin: 0 auto;
-		padding: 0 1rem 0.75rem;
 	}
 
 	.clue-buttons {

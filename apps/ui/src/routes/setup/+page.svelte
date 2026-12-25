@@ -228,7 +228,8 @@
 		max-width: 100%;
 	}
 
-	.icon-picker {
+	.icon-picker,
+	.color-picker {
 		display: grid;
 		grid-template-columns: repeat(6, var(--picker-size));
 		justify-content: center;
@@ -364,14 +365,6 @@
 	input:disabled {
 		cursor: default;
 		opacity: 0.58;
-	}
-
-	.color-picker {
-		display: grid;
-		grid-template-columns: repeat(6, var(--picker-size));
-		justify-content: center;
-		gap: var(--picker-gap);
-		width: min(100%, calc(var(--picker-size) * 6 + var(--picker-gap) * 5));
 	}
 
 	.color-picker button {

@@ -85,14 +85,8 @@
 
 		const root = window as DebugWindow;
 		root.DEBUG ??= {};
-		const getState = () => {
-			const state = $state.snapshot(activeGameState);
-			return state ? structuredClone(state) : null;
-		};
-		const getRoom = () => {
-			const currentRoom = $state.snapshot(room);
-			return currentRoom ? structuredClone(currentRoom) : null;
-		};
+		const getState = () => $state.snapshot(activeGameState);
+		const getRoom = () => $state.snapshot(room);
 		const setState = (payload: DebugPayload) => loadDebugState(payload);
 		root.DEBUG.getState = getState;
 		root.DEBUG.setState = setState;
@@ -238,17 +232,10 @@
 		};
 	}
 
-	async function switchTeam(team: Team) {
-		if (!roomCode || !self || !canUseTeamControls || pendingAction) return;
-		if (self.role !== 'spectator' && self.team === team) return;
-		pendingAction = `team:${team}`;
+	async function act(key: string, action: Parameters<typeof rooms.action>[2]) {
+		pendingAction = key;
 		try {
-			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
-				type: 'set-seat',
-				actorId: self.id,
-				team,
-				role: self.role === 'spectator' ? 'medium' : self.role,
-			});
+			const payload = await rooms.action(roomCode!, $state.snapshot(appContext.user), action);
 			room = payload.room;
 			rebuildOptimisticGame();
 		} catch (caught) {
@@ -256,79 +243,54 @@
 		} finally {
 			pendingAction = null;
 		}
+	}
+
+	async function switchTeam(team: Team) {
+		if (!roomCode || !self || !canUseTeamControls || pendingAction) return;
+		if (self.role !== 'spectator' && self.team === team) return;
+		await act(`team:${team}`, {
+			type: 'set-seat',
+			actorId: self.id,
+			team,
+			role: self.role === 'spectator' ? 'medium' : self.role,
+		});
 	}
 
 	async function toggleTvMode() {
 		if (!roomCode || !self || !canUseTeamControls || pendingAction) return;
-		pendingAction = 'tv-mode';
-		try {
-			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
-				type: 'set-seat',
-				actorId: self.id,
-				team: self.team,
-				role: tvMode ? 'medium' : 'spectator',
-			});
-			room = payload.room;
-			rebuildOptimisticGame();
-		} catch (caught) {
-			error = caught;
-		} finally {
-			pendingAction = null;
-		}
+		await act('tv-mode', {
+			type: 'set-seat',
+			actorId: self.id,
+			team: self.team,
+			role: tvMode ? 'medium' : 'spectator',
+		});
 	}
 
 	async function voteReady() {
 		if (!roomCode || !self || !canUseLobbyControls || pendingAction) return;
-		pendingAction = 'ready';
-		try {
-			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
-				type: 'vote',
-				actorId: self.id,
-				vote: { type: 'ready' },
-			});
-			room = payload.room;
-			rebuildOptimisticGame();
-		} catch (caught) {
-			error = caught;
-		} finally {
-			pendingAction = null;
-		}
+		await act('ready', {
+			type: 'vote',
+			actorId: self.id,
+			vote: { type: 'ready' },
+		});
 	}
 
 	async function voteWordMode(mode: WordMode) {
 		if (!roomCode || !self || !canUseLobbyControls || pendingAction) return;
-		pendingAction = `word:${mode}`;
-		try {
-			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
-				type: 'vote',
-				actorId: self.id,
-				vote: { type: 'word-mode', mode },
-			});
-			room = payload.room;
-			rebuildOptimisticGame();
-		} catch (caught) {
-			error = caught;
-		} finally {
-			pendingAction = null;
-		}
+		await act(`word:${mode}`, {
+			type: 'vote',
+			actorId: self.id,
+			vote: { type: 'word-mode', mode },
+		});
 	}
 
 	async function voteNewGame() {
 		if (!roomCode || !self || self.role === 'spectator' || pendingAction) return;
-		pendingAction = 'new-game';
-		try {
-			const payload = await rooms.action(roomCode, $state.snapshot(appContext.user), {
-				type: 'vote',
-				actorId: self.id,
-				vote: { type: 'new-game' },
-			});
-			room = payload.room;
-			rebuildOptimisticGame();
-		} catch (caught) {
-			error = caught;
-		} finally {
-			pendingAction = null;
-		}
+		await act('new-game', {
+			type: 'vote',
+			actorId: self.id,
+			vote: { type: 'new-game' },
+		});
 	}
 
 	async function sendGameEvent(event: GameEvent) {

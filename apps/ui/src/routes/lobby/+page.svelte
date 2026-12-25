@@ -517,46 +517,11 @@
 		white-space: nowrap;
 	}
 
-	.expand-button {
-		position: absolute;
-		right: 0.65rem;
-		display: inline-grid;
-		place-items: center;
-		width: 2rem;
-		height: 2rem;
-	}
-
-	.expand-button {
-		top: 0.52rem;
-		border: 0;
-		border-radius: 999px;
-		background: transparent;
-		color: var(--app-muted);
-		cursor: pointer;
-		transition:
-			background 160ms ease,
-			color 160ms ease,
-			transform 180ms ease;
-	}
-
-	.expand-button:hover {
-		background: color-mix(in oklab, var(--app-accent) 16%, transparent);
-		color: var(--app-accent);
-	}
-
-	.expand-button[aria-expanded='true'] {
-		color: var(--app-accent);
-		transform: rotate(180deg);
-	}
-
+	.expand-button,
 	.nearby-expand-button {
 		position: absolute;
-		top: 0.47rem;
-		right: 0.56rem;
 		display: inline-grid;
 		place-items: center;
-		width: 1.85rem;
-		height: 1.85rem;
 		border: 0;
 		border-radius: 999px;
 		background: transparent;
@@ -568,14 +533,30 @@
 			transform 180ms ease;
 	}
 
+	.expand-button:hover,
 	.nearby-expand-button:hover {
 		background: color-mix(in oklab, var(--app-accent) 16%, transparent);
 		color: var(--app-accent);
 	}
 
+	.expand-button[aria-expanded='true'],
 	.nearby-expand-button[aria-expanded='true'] {
 		color: var(--app-accent);
 		transform: rotate(180deg);
+	}
+
+	.expand-button {
+		top: 0.52rem;
+		right: 0.65rem;
+		width: 2rem;
+		height: 2rem;
+	}
+
+	.nearby-expand-button {
+		top: 0.47rem;
+		right: 0.56rem;
+		width: 1.85rem;
+		height: 1.85rem;
 	}
 
 	.empty-lobby {

@@ -166,41 +166,24 @@
 	in:inTransition={transitionParams}
 	out:outTransition={transitionParams}
 >
-	{#if interactive}
-		<button
-			{...rest}
-			{disabled}
-			{type}
-			class="game-card"
-			data-compact={compact ? 'true' : undefined}
-			data-fill-height={fillHeight ? 'true' : undefined}
-			data-redacted={redacted ? 'true' : undefined}
-			data-result={result}
-			data-selected={selected ? 'true' : undefined}
-			data-title-fancy={titleFancy ? 'true' : undefined}
-			data-tone={tone === 'default' ? undefined : tone}
-			data-variant={variant}
-			data-voted={voted ? 'true' : undefined}
-		>
-			{@render CardContent()}
-		</button>
-	{:else}
-		<div
-			{...rest}
-			class="game-card"
-			data-compact={compact ? 'true' : undefined}
-			data-fill-height={fillHeight ? 'true' : undefined}
-			data-redacted={redacted ? 'true' : undefined}
-			data-result={result}
-			data-selected={selected ? 'true' : undefined}
-			data-title-fancy={titleFancy ? 'true' : undefined}
-			data-tone={tone === 'default' ? undefined : tone}
-			data-variant={variant}
-			data-voted={voted ? 'true' : undefined}
-		>
-			{@render CardContent()}
-		</div>
-	{/if}
+	<svelte:element
+		this={interactive ? 'button' : 'div'}
+		{...rest}
+		disabled={interactive ? disabled : undefined}
+		type={interactive ? type : undefined}
+		class="game-card"
+		data-compact={compact ? 'true' : undefined}
+		data-fill-height={fillHeight ? 'true' : undefined}
+		data-redacted={redacted ? 'true' : undefined}
+		data-result={result}
+		data-selected={selected ? 'true' : undefined}
+		data-title-fancy={titleFancy ? 'true' : undefined}
+		data-tone={tone === 'default' ? undefined : tone}
+		data-variant={variant}
+		data-voted={voted ? 'true' : undefined}
+	>
+		{@render CardContent()}
+	</svelte:element>
 </span>
 
 <style>

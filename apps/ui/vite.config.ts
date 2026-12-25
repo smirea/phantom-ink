@@ -20,9 +20,6 @@ export default defineConfig({
 		allowedHosts: [uiHost],
 		port: uiPort,
 		strictPort: true,
-		hmr: {
-			overlay: true,
-		},
 		proxy: {
 			'/api': {
 				target: env.SERVER_URL,

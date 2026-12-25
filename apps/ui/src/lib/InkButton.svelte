@@ -432,18 +432,6 @@
 		}
 
 		100% {
-			background-position:
-				2% -2%,
-				98% 106%,
-				0.22rem 0,
-				-0.18rem 0,
-				0 0;
-			box-shadow:
-				inset 0 0 0 1px color-mix(in oklab, black 14%, transparent),
-				inset 0 0.55rem 0.9rem color-mix(in oklab, #260a36 24%, transparent),
-				inset 0 -0.2rem 0.75rem color-mix(in oklab, #8f4fba 7%, transparent),
-				0 0 0.34rem color-mix(in oklab, var(--app-accent) 9%, transparent);
-			filter: saturate(1.03) brightness(0.95);
 			transform: scale(0.99);
 		}
 	}
